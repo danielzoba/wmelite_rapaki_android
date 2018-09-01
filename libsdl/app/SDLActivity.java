@@ -100,7 +100,7 @@ public class SDLActivity extends Activity {
      */
     protected String[] getLibraries() {
         return new String[] {
-            "gnustl_shared",    // WMELite additional libraries added
+            /* "gnustl_shared", */   // WMELite additional libraries added
             "freeimage",
             "SDL2",
             // "SDL2_image",
