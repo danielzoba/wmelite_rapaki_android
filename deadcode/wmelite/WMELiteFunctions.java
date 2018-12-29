@@ -14,6 +14,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
 
@@ -192,8 +194,30 @@ public class WMELiteFunctions implements IabBroadcastListener {
 	    String platformIdentifier = Build.MANUFACTURER + ":" + Build.PRODUCT + ":" + Build.MODEL + ":" + Build.VERSION.SDK_INT;
 		return platformIdentifier.replaceAll("\\s","_");
 	}
-	
-	public void licenseCheckStart()
+
+    public String getAppVersionString()
+    {
+        int appVersionCode;
+        String appVersionName;
+
+        String appPackageName = c.getPackageName();
+        PackageInfo pi;
+        try {
+            pi = c.getPackageManager().getPackageInfo(appPackageName, PackageManager.GET_META_DATA);
+            appVersionCode = pi.versionCode;
+            appVersionName = pi.versionName;
+        }
+        catch (PackageManager.NameNotFoundException e){
+            Log.e(TAG, "Error when querying package info:", e);
+
+            appVersionCode = -1;
+            appVersionName = "";
+        }
+
+        return appVersionName + ":" + appVersionCode;
+    }
+
+    public void licenseCheckStart()
 	{
 		stLicCkeck.licenseCheckStart();
 	}
