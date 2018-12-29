@@ -94,7 +94,7 @@ public class ExpansionFileManager {
 
         stMgr = (StorageManager) c.getSystemService(Context.STORAGE_SERVICE);
         if (mountListener == null) mountListener = new ObbMountListener();
-        if (mountPatchListener != null) mountPatchListener = new ObbMountPatchListener();
+        if (mountPatchListener == null) mountPatchListener = new ObbMountPatchListener();
 
         // a successful main mount will trigger the patch mount
         boolean success = stMgr.mountObb(mainObbFile, null, mountListener);
