@@ -42,7 +42,7 @@ public class ExpansionFileManager {
 
     public String getObbMountPath()
     {
-        if (obbMountPath != null)
+        if (obbMountPath == null)
         {
             Log.e(TAG,"getGamePackagePath() called while main OBB not mounted!!! This is probably wrong!");
 
@@ -55,7 +55,7 @@ public class ExpansionFileManager {
 
     public String getObbMountPathPatch()
     {
-        if (obbMountPathPatch != null)
+        if (obbMountPathPatch == null)
         {
             Log.e(TAG,"getGamePackagePatchPath() called while OBB not mounted!!! This is probably wrong!");
 
@@ -144,7 +144,7 @@ public class ExpansionFileManager {
                 // path is now accessible
                 Log.i(TAG, "OBB mount succeeded!");
                 obbMountPath = "obbmount://" + stMgr.getMountedObbPath(path);
-                System.out.println("Internal OBB mount path: " + obbMountPath);
+                Log.i(TAG, "Internal OBB mount path: " + obbMountPath);
 
                 // call to mount the patch file also
                 String rawPath = patchObbFile;
@@ -178,7 +178,7 @@ public class ExpansionFileManager {
                 // path is now accessible
                 Log.i(TAG, "OBB patch mount succeeded!");
                 obbMountPathPatch = "obbmount://" + stMgr.getMountedObbPath(path);
-                Log.i(TAG, "Internal OBB patch mount path: " + stMgr.getMountedObbPath(path));
+                Log.i(TAG, "Internal OBB patch mount path: " + obbMountPathPatch);
 
                 // DEBUG: compute all file hashes
                 try {
