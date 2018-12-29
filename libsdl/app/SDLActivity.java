@@ -204,8 +204,9 @@ public class SDLActivity extends Activity {
     		try {
     			boolean purchaseStarted = false;
     			
-				Bundle buyIntentBundle = wmeLiteFuncs.mIABService.getBuyIntent(3, getPackageName(),
-					currPurchaseSku, "inapp", "bGoa+V7g/yqDXvKRqq+JTFn4uQZbPiQJo4pf9RzJ");
+				Bundle buyIntentBundle = wmeLiteFuncs.iapGetBuyIntent(
+				        getPackageName(),
+					    currPurchaseSku);
 				
 				if (buyIntentBundle != null)
 				{
@@ -286,6 +287,7 @@ public class SDLActivity extends Activity {
         	new Intent("com.android.vending.billing.InAppBillingService.BIND");
         serviceIntent.setPackage("com.android.vending");
         bindService(serviceIntent, wmeLiteFuncs.mIABServiceConn, Context.BIND_AUTO_CREATE);
+        wmeLiteFuncs.mIABServiceConn.setBound(true);
 
         // k2_common added
         mNeedStorageCallback = false;
@@ -452,9 +454,10 @@ public class SDLActivity extends Activity {
             krabatLicenseChecker.onDestroy();
         }
         
-        if (wmeLiteFuncs.mIABService != null) {
+        if (wmeLiteFuncs.mIABServiceConn.checkBound() == true) {
         	unbindService(wmeLiteFuncs.mIABServiceConn);
         }
+        wmeLiteFuncs.mIABServiceConn.setBound(false);
     }
 
     @Override
