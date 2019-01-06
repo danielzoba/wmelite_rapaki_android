@@ -146,12 +146,17 @@ public class ExpansionFileManager {
                 obbMountPath = "obbmount://" + stMgr.getMountedObbPath(path);
                 Log.i(TAG, "Internal OBB mount path: " + obbMountPath);
 
-                // call to mount the patch file also
-                String rawPath = patchObbFile;
-                boolean success = stMgr.mountObb(rawPath, null, mountPatchListener);
-                if (success == false)
-                {
-                    Log.e(TAG, "Initiating OBB patch file mount failed, raw path=" + rawPath + " !");
+                // call to mount the patch file also, unless empty
+                if (patchObbFile.length() > 0) {
+                    String rawPath = patchObbFile;
+                    boolean success = stMgr.mountObb(rawPath, null, mountPatchListener);
+                    if (success == false) {
+                        Log.e(TAG, "Initiating OBB patch file mount failed, raw path=" + rawPath + " !");
+                    }
+                }
+                else {
+                    // no patch file - start after successful main mount
+                    mainThreadRunHandler.sendEmptyMessage(1);
                 }
             }
             else if ((state == ERROR_NOT_MOUNTED) || (state == UNMOUNTED))
