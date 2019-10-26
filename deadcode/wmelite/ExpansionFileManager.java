@@ -6,10 +6,6 @@ import android.os.storage.OnObbStateChangeListener;
 import android.os.storage.StorageManager;
 import android.util.Log;
 
-import java.io.File;
-
-import rapaki.kapsk.SHA1sum;
-
 public class ExpansionFileManager {
 
     private static final String TAG = "ExpansionMgr";
@@ -184,25 +180,6 @@ public class ExpansionFileManager {
                 Log.i(TAG, "OBB patch mount succeeded!");
                 obbMountPathPatch = "obbmount://" + stMgr.getMountedObbPath(path);
                 Log.i(TAG, "Internal OBB patch mount path: " + obbMountPathPatch);
-
-                // DEBUG: compute all file hashes
-                try {
-                    if (false)
-                    {
-                        String mainPath = obbMountPath.substring(11);
-                        System.out.println("pakcik0.dcp: 0x" + SHA1sum.calcSHA1(new File(mainPath + "/pakcik0.dcp")));
-                        System.out.println("pakcik1.dcp: 0x" + SHA1sum.calcSHA1(new File(mainPath + "/pakcik1.dcp")));
-                        System.out.println("pakcik2.dcp: 0x" + SHA1sum.calcSHA1(new File(mainPath + "/pakcik2.dcp")));
-                        System.out.println("pakcik3.dcp: 0x" + SHA1sum.calcSHA1(new File(mainPath + "/pakcik3.dcp")));
-                        System.out.println("pakcik4.dcp: 0x" + SHA1sum.calcSHA1(new File(mainPath + "/pakcik4.dcp")));
-                        System.out.println("pakcik5.dcp: 0x" + SHA1sum.calcSHA1(new File(mainPath + "/pakcik5.dcp")));
-                        String patchPath = obbMountPathPatch.substring(11);
-                        System.out.println("touch2.dcp: 0x" + SHA1sum.calcSHA1(new File(patchPath + "/touch2.dcp")));
-                    }
-                } catch (Exception e) {
-                    // no handling if this fails
-                    e.printStackTrace();
-                }
 
                 // now we can signal go to the app
                 mainThreadRunHandler.sendEmptyMessage(1);
