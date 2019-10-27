@@ -25,7 +25,7 @@ public class ExpansionFileManager {
     		instance = new ExpansionFileManager(mainObbFile, patchObbFile, stMgr);
     	}
     	
-    	if ((instance.mainObbFile != mainObbFile) || (instance.patchObbFile != patchObbFile))
+    	if ((instance.mainObbFile.equals(mainObbFile) == false) || (instance.patchObbFile.equals(patchObbFile) == false))
     	{
     		Log.e(TAG, "Trying to instanciate an ExpansionFileManager with different files! " 
     				+ instance.mainObbFile + " vs " + mainObbFile + ", " 
