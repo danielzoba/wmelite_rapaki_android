@@ -41,6 +41,9 @@ public class ExpansionFileStateMountingPatch implements ExpansionFileState {
 		else
 		{
 			Log.e(TAG, "Unexpected mount result, state=" + state);
+			
+			// try again
+			stateMachine.ist = stateMachine.mainMounted;
 		}
 	}
 

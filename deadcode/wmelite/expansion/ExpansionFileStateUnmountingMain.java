@@ -41,6 +41,9 @@ public class ExpansionFileStateUnmountingMain implements ExpansionFileState {
 		else
 		{
 			Log.e(TAG, "Unexpected unmount result, state=" + state);
+			
+			// try again
+			stateMachine.ist = stateMachine.mainMounted;
 		}
 	}
 
