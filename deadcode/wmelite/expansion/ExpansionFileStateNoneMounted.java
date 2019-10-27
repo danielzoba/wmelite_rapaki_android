@@ -28,7 +28,9 @@ public class ExpansionFileStateNoneMounted implements ExpansionFileState {
 	public boolean mountRequest() {
 		Log.i(TAG, "Trying to mount main OBB file: " + mainObbFile);
 		
-        return stMgr.mountObb(mainObbFile, null, listener);
+		stateMachine.ist = stateMachine.mountingMain;
+
+		return stMgr.mountObb(mainObbFile, null, listener);
 	}
 
 	@Override
@@ -41,15 +43,6 @@ public class ExpansionFileStateNoneMounted implements ExpansionFileState {
 
 	@Override
 	public void obbStateCallback(String path, int state) {
-		if ((state == OnObbStateChangeListener.ERROR_ALREADY_MOUNTED) || (state == OnObbStateChangeListener.MOUNTED))
-		{
-			Log.i(TAG, "Mount success, transitioning to StateMainMounted, state=" + state);
-			
-			stateMachine.ist = stateMachine.mainMounted;
-		}
-		else
-		{
-			Log.e(TAG, "Unexpected mount result, state=" + state);
-		}
+		Log.w(TAG, "Unexpected mount result, state=" + state);
 	}
 }

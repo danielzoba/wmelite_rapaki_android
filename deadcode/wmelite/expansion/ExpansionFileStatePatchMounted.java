@@ -36,21 +36,19 @@ public class ExpansionFileStatePatchMounted implements ExpansionFileState {
 	public boolean unmountRequest() {
 		Log.i(TAG, "Trying to unmount patch OBB file: " + patchObbFile);
 
+		stateMachine.ist = stateMachine.unmountingPatch;
+		
 		return stMgr.unmountObb(patchObbFile, false, listener);
+	}
+
+	public String getObbMountPath()
+	{
+		return stMgr.getMountedObbPath(patchObbFile);
 	}
 
 	@Override
 	public void obbStateCallback(String path, int state) {
-		if ((state == OnObbStateChangeListener.ERROR_NOT_MOUNTED) || (state == OnObbStateChangeListener.UNMOUNTED))
-		{
-			Log.i(TAG, "Unmount success, transitioning to StateMainMounted, state=" + state);
-			
-			stateMachine.ist = stateMachine.mainMounted;
-		}
-		else
-		{
-			Log.e(TAG, "Unexpected unmount result, state=" + state);
-		}
+		Log.w(TAG, "Unexpected mount result, state=" + state);
 	}
 
 }

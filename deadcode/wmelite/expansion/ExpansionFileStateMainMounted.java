@@ -31,6 +31,8 @@ public class ExpansionFileStateMainMounted implements ExpansionFileState {
 	public boolean mountRequest() {
 		Log.i(TAG, "Trying to mount patch OBB file: " + patchObbFile);
 
+		stateMachine.ist = stateMachine.mountingPatch;
+		
 		return stMgr.mountObb(patchObbFile, null, listener);
 	}
 
@@ -38,34 +40,19 @@ public class ExpansionFileStateMainMounted implements ExpansionFileState {
 	public boolean unmountRequest() {
 		Log.i(TAG, "Trying to unmount main OBB file: " + mainObbFile);
 
+		stateMachine.ist = stateMachine.unmountingMain;
+
 		return stMgr.unmountObb(mainObbFile, false, listener);
+	}
+	
+	public String getObbMountPath()
+	{
+		return stMgr.getMountedObbPath(mainObbFile);
 	}
 
 	@Override
 	public void obbStateCallback(String path, int state) {
-		boolean handled = false;
-		
-		if ((state == OnObbStateChangeListener.ERROR_ALREADY_MOUNTED) || (state == OnObbStateChangeListener.MOUNTED))
-		{
-			Log.i(TAG, "Mount success, transitioning to StatePatchMounted, state=" + state);
-			
-			stateMachine.ist = stateMachine.patchMounted;
-
-			handled = true;
-		}
-		if ((state == OnObbStateChangeListener.ERROR_NOT_MOUNTED) || (state == OnObbStateChangeListener.UNMOUNTED))
-		{
-			Log.i(TAG, "Unmount success, transitioning to StateNoneMounted, state=" + state);
-
-			stateMachine.ist = stateMachine.noneMounted;
-
-			handled = true;
-		}
-		
-		if (handled == false)
-		{
-			Log.e(TAG, "Unexpected mount/unmount result, state=" + state);
-		}
+		Log.w(TAG, "Unexpected mount result, state=" + state);
 	}
 
 }

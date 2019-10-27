@@ -1,34 +1,50 @@
 package org.deadcode.wmelite;
 
-import android.content.Context;
+import org.deadcode.wmelite.expansion.ExpansionFileStateMachine;
+
 import android.os.Handler;
-import android.os.storage.OnObbStateChangeListener;
 import android.os.storage.StorageManager;
 import android.util.Log;
 
 public class ExpansionFileManager {
 
+	private static ExpansionFileManager instance = null;
+	
     private static final String TAG = "ExpansionMgr";
 
-    private StorageManager stMgr;
-    private ObbMountListener mountListener;
-    private ObbMountPatchListener mountPatchListener;
+    private final ExpansionFileStateMachine stateMachine;
+    
+    private final String mainObbFile;
+    
+    private final String patchObbFile;
 
-    private String mainObbFile;
-    private String patchObbFile;
-
-    private String obbMountPath;
-    private String obbMountPathPatch;
-
-    private Handler mainThreadRunHandler;
-
-    /**
-     * do nothing here because this class might stay instanciated over several activity lifecycles
-     *
-     */
-    public ExpansionFileManager()
+    public static ExpansionFileManager getInstance(String mainObbFile, String patchObbFile, StorageManager stMgr)
     {
-        // empty
+    	if (instance == null)
+    	{
+    		instance = new ExpansionFileManager(mainObbFile, patchObbFile, stMgr);
+    	}
+    	
+    	if ((instance.mainObbFile != mainObbFile) || (instance.patchObbFile != patchObbFile))
+    	{
+    		Log.e(TAG, "Trying to instanciate an ExpansionFileManager with different files! " 
+    				+ instance.mainObbFile + " vs " + mainObbFile + ", " 
+    				+ instance.patchObbFile + " vs " + patchObbFile);
+    	}
+    	
+    	return instance;
+    }
+    
+    /**
+     * Assure only one instance per app, regardless of lifecycle.
+     * 
+     */
+    private ExpansionFileManager(String mainObbFile, String patchObbFile, StorageManager stMgr)
+    {
+        this.mainObbFile = mainObbFile;
+        this.patchObbFile = patchObbFile;
+        
+        stateMachine = new ExpansionFileStateMachine(stMgr, mainObbFile, patchObbFile);
     }
 
     public boolean needsMounting()
@@ -38,172 +54,32 @@ public class ExpansionFileManager {
 
     public String getObbMountPath()
     {
-        if (obbMountPath == null)
-        {
-            Log.e(TAG,"getGamePackagePath() called while main OBB not mounted!!! This is probably wrong!");
-
-            // kept the incorrect logic
-            return mainObbFile;
-        }
-
-        return obbMountPath;
+    	return "obbmount://" + stateMachine.getObbMountPath();
     }
 
     public String getObbMountPathPatch()
     {
-        if (obbMountPathPatch == null)
-        {
-            Log.e(TAG,"getGamePackagePatchPath() called while OBB not mounted!!! This is probably wrong!");
-
-            // kept the incorrect logic
-            return patchObbFile;
-        }
-
-        return obbMountPathPatch;
+    	return "obbmount://" + stateMachine.getObbMountPathPatch();
     }
 
     /**
      * Trigger a mount of the first OBB file.
      *
-     * @param c
-     * @param mainObbFile
-     * @param patchObbFile
      * @param mainThreadRunHandler
      */
-    public void startNewMount(Context c, String mainObbFile, String patchObbFile, Handler mainThreadRunHandler)
+    public void startNewMount(Handler mainThreadRunHandler)
     {
-        this.mainObbFile = mainObbFile;
-        this.patchObbFile = patchObbFile;
+        stateMachine.setCallbackHandler(mainThreadRunHandler);
 
-        this.mainThreadRunHandler = mainThreadRunHandler;
-
-        if (obbMountPath != null)
-        {
-            Log.e(TAG, "Triggering new mount but old main file not unmounted?");
-        }
-        if (obbMountPathPatch != null)
-        {
-            Log.e(TAG, "Triggering new mount but old patch file not unmounted?");
-        }
-        obbMountPath = null;
-        obbMountPathPatch = null;
-
-        stMgr = (StorageManager) c.getSystemService(Context.STORAGE_SERVICE);
-        if (mountListener == null) mountListener = new ObbMountListener();
-        if (mountPatchListener == null) mountPatchListener = new ObbMountPatchListener();
-
-        // a successful main mount will trigger the patch mount
-        boolean success = stMgr.mountObb(mainObbFile, null, mountListener);
-        if (success == false)
-        {
-            Log.e(TAG, "Initiating OBB main file mount failed, raw path=" + mainObbFile + " !");
-        }
+        stateMachine.mountRequest();
     }
 
     /**
-     * Trigger OBB unmounting, starting with patch file.
+     * Trigger OBB unmounting.
      *
      */
     public void triggerUnmount()
     {
-        boolean success;
-
-        // patch unmount will trigger main unmount later
-        if (obbMountPathPatch != null) {
-            success = stMgr.unmountObb(patchObbFile, false, mountPatchListener);
-            if (success == false) {
-                Log.e(TAG, "Initiating patch OBB file unmount failed, raw path=" + patchObbFile + " !");
-            }
-        }
-        else if (obbMountPath != null)
-        {
-            success = stMgr.unmountObb(mainObbFile, false, mountListener);
-            if (success == false) {
-                Log.e(TAG, "Initiating main OBB file unmount failed, raw path=" + mainObbFile + " !");
-            }
-        }
-        else
-        {
-            Log.i(TAG, "Not triggering any OBB unmount, none mounted.");
-        }
+    	stateMachine.unmountRequest();
     }
-
-    /**
-     * Listen to events for mounting main file.
-     */
-    public class ObbMountListener extends OnObbStateChangeListener
-    {
-        public void onObbStateChange(String path, int state)
-        {
-            if ((state == ERROR_ALREADY_MOUNTED) || (state == MOUNTED))
-            {
-                // path is now accessible
-                Log.i(TAG, "OBB mount succeeded!");
-                obbMountPath = "obbmount://" + stMgr.getMountedObbPath(path);
-                Log.i(TAG, "Internal OBB mount path: " + obbMountPath);
-
-                // call to mount the patch file also, unless empty
-                if (patchObbFile.length() > 0) {
-                    String rawPath = patchObbFile;
-                    boolean success = stMgr.mountObb(rawPath, null, mountPatchListener);
-                    if (success == false) {
-                        Log.e(TAG, "Initiating OBB patch file mount failed, raw path=" + rawPath + " !");
-                    }
-                }
-                else {
-                    // no patch file - start after successful main mount
-                    mainThreadRunHandler.sendEmptyMessage(1);
-                }
-            }
-            else if ((state == ERROR_NOT_MOUNTED) || (state == UNMOUNTED))
-            {
-                Log.i(TAG, "OBB main unmount succeeded!");
-                obbMountPath = null;
-            }
-            else
-            {
-                Log.e(TAG, "OBB main mount error: " + state);
-            }
-        }
-    }
-
-    /**
-     * Listen to events triggered by mounting patch file.
-     */
-    public class ObbMountPatchListener extends OnObbStateChangeListener
-    {
-        public void onObbStateChange(String path, int state)
-        {
-            if ((state == ERROR_ALREADY_MOUNTED) || (state == MOUNTED))
-            {
-                // path is now accessible
-                Log.i(TAG, "OBB patch mount succeeded!");
-                obbMountPathPatch = "obbmount://" + stMgr.getMountedObbPath(path);
-                Log.i(TAG, "Internal OBB patch mount path: " + obbMountPathPatch);
-
-                // now we can signal go to the app
-                mainThreadRunHandler.sendEmptyMessage(1);
-            }
-            else if ((state == ERROR_NOT_MOUNTED) || (state == UNMOUNTED))
-            {
-                Log.i(TAG, "OBB patch unmount succeeded!");
-
-                obbMountPathPatch = null;
-
-                // send an unmount for the main file
-                String rawPath = mainObbFile;
-                boolean success = stMgr.unmountObb(rawPath, false, mountListener);
-                if (success == false)
-                {
-                    Log.e(TAG, "Initiating main OBB file unmount failed, raw path=" + rawPath + " !");
-                }
-            }
-            else
-            {
-                Log.e(TAG, "OBB patch mount error: " + state);
-            }
-        }
-    }
-
-
 }

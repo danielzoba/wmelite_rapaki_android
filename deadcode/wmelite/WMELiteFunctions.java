@@ -28,6 +28,7 @@ import android.os.Message;
 import android.os.Environment;
 import android.os.IBinder;
 import android.os.RemoteException;
+import android.os.storage.StorageManager;
 import android.util.Log;
 
 import org.json.JSONObject;
@@ -43,7 +44,7 @@ public class WMELiteFunctions implements IabBroadcastListener {
 
 	private Handler iabStartPurchaseHandler;
 	
-	private ExpansionFileManager expFilesMgr = new ExpansionFileManager();
+	private ExpansionFileManager expFilesMgr;
 
 	private StoreLicenseChecker stLicCkeck = new StoreLicenseChecker();
 
@@ -60,10 +61,12 @@ public class WMELiteFunctions implements IabBroadcastListener {
 
 		Log.i(TAG, "WMELiteFuncs: Forwarded obb files " + mainObb + ", " + patchObb);
 		
+		expFilesMgr = ExpansionFileManager.getInstance(mainObb, patchObb, (StorageManager) c.getSystemService(Context.STORAGE_SERVICE));
+		
 		// check whether we need the storage manager
 		if (expFilesMgr.needsMounting() == true)
 		{
-			expFilesMgr.startNewMount(c, mainObb, patchObb, mainThreadRunHandler);
+			expFilesMgr.startNewMount(c, mainThreadRunHandler);
 
 			return true;
 		}
