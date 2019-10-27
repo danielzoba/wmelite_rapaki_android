@@ -66,7 +66,7 @@ public class WMELiteFunctions implements IabBroadcastListener {
 		// check whether we need the storage manager
 		if (expFilesMgr.needsMounting() == true)
 		{
-			expFilesMgr.startNewMount(c, mainThreadRunHandler);
+			expFilesMgr.startNewMount(mainThreadRunHandler);
 
 			return true;
 		}
