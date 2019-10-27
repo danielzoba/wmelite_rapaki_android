@@ -1,6 +1,7 @@
 package org.deadcode.wmelite.expansion;
 
 import android.os.Handler;
+import android.os.Message;
 import android.os.storage.OnObbStateChangeListener;
 import android.os.storage.StorageManager;
 import android.util.Log;
@@ -63,32 +64,6 @@ public class ExpansionFileStateMachine {
 		this.mainThreadRunHandler = mainThreadRunHandler;
 	}
 	
-	private synchronized boolean process()
-	{
-		boolean retVal = true;
-		
-		if (soll != ist)
-		{
-			if (soll == noneMounted)
-			{
-				retVal = ist.unmountRequest();
-			}
-			else
-			{
-				retVal = ist.mountRequest();
-			}
-		}
-		else
-		{
-			if (soll != noneMounted)
-			{
-				mainThreadRunHandler.sendEmptyMessage(1);
-			}
-		}
-		
-		return retVal;
-	}
-	
 	public boolean mountRequest()
 	{
 		if (patchMounted != null)
@@ -100,14 +75,18 @@ public class ExpansionFileStateMachine {
 			soll = mainMounted;
 		}
 		
-		return process();
+		stateMachineTick.sendEmptyMessage(0);
+		
+		return true;
 	}
 	
 	public boolean unmountRequest()
 	{
 		soll = noneMounted;
 		
-		return process();
+		stateMachineTick.sendEmptyMessage(0);
+		
+		return true;
 	}
 	
     public String getObbMountPath()
@@ -136,7 +115,36 @@ public class ExpansionFileStateMachine {
         public void onObbStateChange(String path, int state)
         {
         	ist.obbStateCallback(path, state);
-        	process();
+        	stateMachineTick.sendEmptyMessageDelayed(0, 10);
         }
     }
+    
+	private Handler stateMachineTick = new Handler() 
+	{
+		public void handleMessage(Message msg)
+		{
+			boolean retVal = true;
+		
+			if (soll != ist)
+			{
+				if (soll == noneMounted)
+				{
+					retVal = ist.unmountRequest();
+				}
+				else
+				{
+					retVal = ist.mountRequest();
+				}
+			}
+			else
+			{
+				if (soll != noneMounted)
+				{
+					mainThreadRunHandler.sendEmptyMessage(1);
+				}
+			}
+		}
+	};
+	
+
 }
