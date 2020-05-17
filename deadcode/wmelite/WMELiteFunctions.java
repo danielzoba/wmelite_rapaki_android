@@ -82,9 +82,10 @@ public class WMELiteFunctions implements IabBroadcastListener {
 	
 	public void exit() {
 		// check whether we need the storage manager
-		if (expFilesMgr.needsMounting() == true)
-		{
-			expFilesMgr.triggerUnmount();
+		if (expFilesMgr != null) {
+			if (expFilesMgr.needsMounting() == true) {
+				expFilesMgr.triggerUnmount();
+			}
 		}
 	}
 	
