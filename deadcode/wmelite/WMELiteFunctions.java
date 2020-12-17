@@ -5,14 +5,19 @@ import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.UnsupportedCharsetException;
 
 import java.util.ArrayList;
+import java.util.List;
 
-import com.android.vending.billing.IInAppBillingService;
+import com.android.billingclient.api.AcknowledgePurchaseParams;
+import com.android.billingclient.api.BillingClient;
+import com.android.billingclient.api.BillingResult;
+import com.android.billingclient.api.Purchase;
+import com.android.billingclient.api.SkuDetails;
+import com.android.billingclient.api.SkuDetailsParams;
 import com.google.android.vending.licensing.LicenseChecker;
 
-import android.content.ComponentName;
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import android.content.ServiceConnection;
 
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -24,19 +29,26 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.Message;
 import android.os.Environment;
-import android.os.IBinder;
-import android.os.RemoteException;
 import android.os.storage.StorageManager;
 import android.util.Log;
 
-import org.json.JSONObject;
-import org.json.JSONException;
+import androidx.annotation.Nullable;
 
-import org.deadcode.wmelite.util.IabBroadcastReceiver.IabBroadcastListener;
+import org.deadcode.wmelite.billing.BillingConsumptionListener;
+import org.deadcode.wmelite.billing.BillingPurchaseProductListener;
+import org.deadcode.wmelite.billing.BillingVerifyProductsListener;
+import org.deadcode.wmelite.billing.WMELiteBillingImpl;
 
-public class WMELiteFunctions implements IabBroadcastListener {
+public class WMELiteFunctions {
+
+	public static final String IAP_RESULT_PURCHASED = "purchased";
+
+	public static final String IAP_RESULT_RESTORED = "restored";
+
+	public static final String IAP_RESULT_FAILED = "failed";
 
 	private static final String TAG = "WmeLiteFuncs";
 
@@ -48,7 +60,7 @@ public class WMELiteFunctions implements IabBroadcastListener {
 
 	private StoreLicenseChecker stLicCkeck = new StoreLicenseChecker();
 
-	public InAppPurchaseServiceConnection mIABServiceConn = new InAppPurchaseServiceConnection();
+	private WMELiteBillingImpl mBillingImpl = new WMELiteBillingImpl(this);
 
 	public WMELiteFunctions() {
 	}
@@ -221,6 +233,9 @@ public class WMELiteFunctions implements IabBroadcastListener {
         return appVersionName + ":" + appVersionCode;
     }
 
+    ///////////////////////////////////////////
+	// Licensing stuff
+	///////////////////////////////////////////
     public void licenseCheckStart()
 	{
 		stLicCkeck.licenseCheckStart();
@@ -246,9 +261,46 @@ public class WMELiteFunctions implements IabBroadcastListener {
 		return stLicCkeck.licenseCheckResultDetail();
 	}
 
+	///////////////////////////////////////////
+	// In-app purchasing stuff
+	///////////////////////////////////////////
+
+	/**
+	 * Connect in-app billing service.
+	 */
+	public void setupInAppBilling()
+	{
+		mBillingImpl.initialize(c);
+	}
+
+	/**
+	 * Disconnect in-app billing service.
+	 */
+	public void disconnectInAppBilling()
+	{
+		mBillingImpl.dispose();
+	}
+
+	/**
+	 * Update state of purchased items while app wasn't running.
+	 * Typically called by onResume()
+	 * Should not call the "restored" callback because it wasn't triggered by the engine.
+	 *
+	 */
+	public void updatePurchases()
+	{
+		iapRefreshPreviousPurchases(false);
+	}
+
+	/*********************************************
+	 * Query in-app products and fetch details of existing products.
+	 * Called from engine C code.
+	 *
+	 * @param prodIdList
+	 */
     public void iapVerifyProductsList(String prodIdList)
 	{
-    	// split at ";"
+    	// split list at ";" and prepare Java List
 		String[] prodIds = prodIdList.split(";");
 		final ArrayList<String> skuList = new ArrayList<String> ();
 		for (String prodId : prodIds)
@@ -259,185 +311,185 @@ public class WMELiteFunctions implements IabBroadcastListener {
 				skuList.add(prodId);
 			}
 		}
-		
-		// asynchronous query for all products
-		final Bundle querySkus = new Bundle();
-		querySkus.putStringArrayList("ITEM_ID_LIST", skuList);
-		new Thread() {
-			public void run() {
-				
-				// START callback deletes all previous valid/invalid products
-				IAPReceiveProductsStartCallback();
 
-				IInAppBillingService mIABService = mIABServiceConn.getServiceObject();
-
-				if (mIABService != null)
-				{
-					try {
-						Bundle skuDetails = mIABService.getSkuDetails(3,
-							c.getPackageName(), "inapp", querySkus);
-					
-						int response = skuDetails.getInt("RESPONSE_CODE");
-						if (response == 0) {
-							ArrayList<String> responseList
-								= skuDetails.getStringArrayList("DETAILS_LIST");
-	
-							for (String thisResponse : responseList) {
-								JSONObject object = new JSONObject(thisResponse);
-							
-								if (object != null)
-								{
-									String sku = object.getString("productId");
-									String price = object.getString("price");
-									String title = object.getString("title");
-									String description = object.getString("description");
-								
-									// add valid items to list
-									IAPAddValidProductCallback(sku, title, description, price);
-								
-									// remove from the request list
-									skuList.remove(sku);
-								}
-							}
-						
-							// all remaining items from the request are invalid (they do not exist)
-							for (String invalidProductId : skuList)
-							{
-								IAPAddInvalidProductCallback(invalidProductId);
-							}
-
-						}
-						else {
-							System.out.println("Inapp query products status code=" + response);
-						}
-					
-					} catch (RemoteException re) {
-						re.printStackTrace();
-					} catch (JSONException je) {
-						je.printStackTrace();
-					}
-				}
-				else {
-					System.out.println("Inapp billing service is NULL");
-				}
-
-				
-				// END callback generates "ProductsValidated" event in engine
-				IAPReceiveProductsEndCallback();
-			}
-		}.start();
+		// run the asynchronous query for SKU details
+		SkuDetailsParams.Builder params = SkuDetailsParams.newBuilder();
+		params.setSkusList(skuList).setType(BillingClient.SkuType.INAPP);
+		BillingVerifyProductsListener listener = new BillingVerifyProductsListener(this, skuList);
+		mBillingImpl.runAsyncSkuDetailsQuery(params.build(), listener);
 	}
-	
+
+	/*******************************************
+	 * start a purchase.
+	 * Called from engine C code.
+	 *
+	 * @param productId
+	 */
 	public void iapStartPurchase(String productId)
 	{
-		Message msg = iabStartPurchaseHandler.obtainMessage();
-		msg.obj = productId;
-		iabStartPurchaseHandler.sendMessage(msg);
+		final ArrayList<String> skuList = new ArrayList<String> ();
+		skuList.add(productId);
+
+		// run the asynchronous query for SKU details, which triggers the purchase upon success
+		SkuDetailsParams.Builder params = SkuDetailsParams.newBuilder();
+		params.setSkusList(skuList).setType(BillingClient.SkuType.INAPP);
+		BillingPurchaseProductListener listener = new BillingPurchaseProductListener(this, productId, iabStartPurchaseHandler);
+		mBillingImpl.runAsyncSkuDetailsQuery(params.build(), listener);
 	}
 
 	/**
-	 * Use a getter to not expose the service object to other classes.
+	 * Activity calls this function to start the purchase process, with a valid Activity object.
 	 *
-	 * @return
+	 * @param act
+	 * @param details
 	 */
-	public Bundle iapGetBuyIntent(String packageName, String currPurchaseSku) throws RemoteException {
-		Bundle b = null;
-        IInAppBillingService mIABService = mIABServiceConn.getServiceObject();
-
-		b = mIABService.getBuyIntent(3,
-				packageName,
-				currPurchaseSku,
-				"inapp",
-				"bGoa+V7g/yqDXvKRqq+JTFn4uQZbPiQJo4pf9RzJ");
-
-		return b;
+	public void iapPurchaseProcess(Activity act, final SkuDetails details)
+	{
+		mBillingImpl.runAsyncBillingFlow(act, details);
 	}
-	
-	@Override
-    public void receivedBroadcast() {
-        System.out.println("Received PURCHASES_UPDATED broadcast notification. Querying inventory.");
-        iapRefreshPreviousPurchases(false);
-    }
 
-	
-	// used to either restore existing purchases, or to update status after a purchase
+	/**
+	 * Evaluate the onPurchasesUpdated() callback
+	 *
+	 * @param billingResult
+	 * @param purchases
+	 */
+	public void iapPurchaseEvaluate(BillingResult billingResult, List<Purchase> purchases)
+	{
+		IAPReceiveTransactionsStartCallback();
+
+		boolean delayedEndCallback = false;
+		BillingConsumptionListener consumptionListener = new BillingConsumptionListener(this, false);
+
+		System.out.println("onPurchasesUpdated: billing result response code=" + billingResult.getResponseCode());
+		System.out.println("onPurchasesUpdated: billing result debug message=" + billingResult.getDebugMessage());
+
+		if (purchases != null) {
+			for (Purchase p : purchases) {
+				System.out.println("onPurchasesUpdated: SKU=" + p.getSku());
+				String state = WMELiteFunctions.IAP_RESULT_FAILED;
+				switch (p.getPurchaseState()) {
+					case Purchase.PurchaseState.PURCHASED:
+						System.out.println("onPurchasesUpdated: Purchase state=PURCHASED");
+						state = WMELiteFunctions.IAP_RESULT_PURCHASED;
+						break;
+					case Purchase.PurchaseState.PENDING:
+						System.out.println("onPurchasesUpdated: Purchase state=PENDING");
+						break;
+					default:
+						System.out.println("onPurchasesUpdated: Purchase state=STRANGE");
+						break;
+				}
+
+				System.out.println("iapRefreshPreviousPurchases: isAcknowledged=" + p.isAcknowledged());
+
+				if (p.isAcknowledged()) {
+					IAPAddTransactionCallback("trans_" + p.getSku(), p.getSku(), state);
+				} else {
+					delayedEndCallback = true;
+					mBillingImpl.runAsyncPurchaseAcknowledge(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.getSku()).build(),
+							consumptionListener.addPurchase(p.getSku()));
+				}
+
+				System.out.println("===============================");
+			}
+		}
+		else
+		{
+			// callback did not include any SKU info at all
+			IAPAddTransactionCallback("trans_null", "null", WMELiteFunctions.IAP_RESULT_FAILED);
+		}
+
+		if (delayedEndCallback == false) {
+			IAPReceiveTransactionsEndCallback();
+		}
+	}
+
+	/********************************************
+	 * used to either restore existing purchases, or to update status after a purchase
+	 * Called from engine C code.
+	 *
+	 * @param isRestore
+ 	 */
 	public void iapRefreshPreviousPurchases(final boolean isRestore)
 	{
-		new Thread() {
-			public void run() {
-				
-				// START callback removes previous transaction list
-				IAPReceiveTransactionsStartCallback();
-				
-				int restoreError = 0;
-                IInAppBillingService mIABService = mIABServiceConn.getServiceObject();
+		int restoreError = 0;
 
-				if (mIABService != null)
-				{
+		// START callback removes previous transaction list
+		IAPReceiveTransactionsStartCallback();
 
-					try {
-					
-						Bundle ownedItems = mIABService.getPurchases(3, c.getPackageName(), "inapp", null);
-					
-						int response = ownedItems.getInt("RESPONSE_CODE");
-					
-						System.out.println("Inapp get purchases status code=" + response);
-					
-						if (response == 0) {
-							ArrayList<String> ownedSkus =
-								ownedItems.getStringArrayList("INAPP_PURCHASE_ITEM_LIST");
-							ArrayList<String>  purchaseDataList =
-								ownedItems.getStringArrayList("INAPP_PURCHASE_DATA_LIST");
-							ArrayList<String>  signatureList =
-								ownedItems.getStringArrayList("INAPP_DATA_SIGNATURE_LIST");
-							String continuationToken =
-								ownedItems.getString("INAPP_CONTINUATION_TOKEN");
-	
-							System.out.println("Inapp get purchases list size=" + purchaseDataList.size());
-							
-							for (int i = 0; i < purchaseDataList.size(); ++i) {
-								// String signature = signatureList.get(i);
-								String sku = ownedSkus.get(i);
-								String purchaseData = purchaseDataList.get(i);
-	
-								JSONObject jo = new JSONObject(purchaseData);
-								String jsonStatus = jo.getString("purchaseState");
-								String state = "failed";
-								if (jsonStatus.equals("0"))
-								{
-									state = "restored";
-								}
-								else if (jsonStatus.equals("1"))
-								{
-									state = "cancelled";
-								}
-							
-								System.out.println("Inapp purchase " + i + " sku='" + sku + "' state=" + state);
-							
-								IAPAddTransactionCallback("trans_" + sku, sku, state);
-							}
-						}
-					} catch (RemoteException re) {
-						re.printStackTrace();
-						restoreError = 1;
-					} catch (JSONException je) {
-						je.printStackTrace();
-						restoreError = 1;
-					}
-				}
-				
-				// END callback generates "TransactionsUpdated" event in engine
-				IAPReceiveTransactionsEndCallback();
-				
-				// generate restore successful/failed callback
-				if (isRestore == true)
-				{
-					IAPRestoreFinishedCallback(restoreError);
-				}
+		boolean delayedEndCallback = false;
+		BillingConsumptionListener consumptionListener = new BillingConsumptionListener(this, isRestore);
+
+		// FIXME need to check connection before calling this???
+		Purchase.PurchasesResult result = mBillingImpl.updatePurchases();
+		System.out.println("iapRefreshPreviousPurchases: response code=" + result.getResponseCode());
+
+		if (result.getResponseCode() != BillingClient.BillingResponseCode.OK)
+		{
+			restoreError = 1;
+		}
+
+		if (result.getBillingResult() != null) {
+			System.out.println("iapRefreshPreviousPurchases: billing result response code=" + result.getBillingResult().getResponseCode());
+			System.out.println("iapRefreshPreviousPurchases: billing result debug message=" + result.getBillingResult().getDebugMessage());
+			if (result.getBillingResult().getResponseCode() != BillingClient.BillingResponseCode.OK)
+			{
+				restoreError = 1;
 			}
-		}.start();
+		}
+		else
+		{
+			System.out.println("iapRefreshPreviousPurchases: null billing result");
+		}
+		List<Purchase> purchases = result.getPurchasesList();
+		if (purchases != null) {
+			for (Purchase p : purchases) {
+				System.out.println("iapRefreshPreviousPurchases: SKU=" + p.getSku());
+				String state = WMELiteFunctions.IAP_RESULT_FAILED;
+				switch (p.getPurchaseState()) {
+					case Purchase.PurchaseState.PURCHASED:
+						System.out.println("iapRefreshPreviousPurchases: Purchase state=PURCHASED");
+						state = WMELiteFunctions.IAP_RESULT_RESTORED;
+						break;
+					case Purchase.PurchaseState.PENDING:
+						System.out.println("iapRefreshPreviousPurchases: Purchase state=PENDING");
+						break;
+					default:
+						System.out.println("iapRefreshPreviousPurchases: Purchase state=STRANGE");
+						break;
+				}
+
+				System.out.println("iapRefreshPreviousPurchases: isAcknowledged=" + p.isAcknowledged());
+
+				if (p.isAcknowledged()) {
+					IAPAddTransactionCallback("trans_" + p.getSku(), p.getSku(), state);
+				} else {
+					delayedEndCallback = true;
+					mBillingImpl.runAsyncPurchaseAcknowledge(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.getSku()).build(),
+							consumptionListener.addPurchase(p.getSku()));
+				}
+
+				System.out.println("===============================");
+			}
+		}
+		else
+		{
+			System.out.println("iapRefreshPreviousPurchases: null SKU list");
+		}
+
+
+		if (delayedEndCallback == false) {
+			// END callback generates "TransactionsUpdated" event in engine
+			IAPReceiveTransactionsEndCallback();
+
+			// generate restore successful/failed callback
+			if (isRestore == true) {
+				IAPRestoreFinishedCallback(restoreError);
+			}
+		}
 	}
-	
+
 	public native void IAPAddValidProductCallback(String id, String name, String desc, String price);
 
 	public native void IAPAddInvalidProductCallback(String id);

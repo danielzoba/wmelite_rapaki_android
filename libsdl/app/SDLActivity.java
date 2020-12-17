@@ -30,22 +30,15 @@ import android.media.*;
 import android.hardware.*;
 import android.content.pm.ActivityInfo;
 
-import android.content.IntentSender.SendIntentException;
-
-import org.json.JSONObject;
-import org.json.JSONException;
-
 // WMELite addition
 import org.deadcode.wmelite.WMELiteFunctions;
 
+import com.android.billingclient.api.SkuDetails;
 import com.google.android.vending.licensing.AESObfuscator;
 import com.google.android.vending.licensing.LicenseChecker;
 import com.google.android.vending.licensing.ServerManagedPolicy;
 
 import android.provider.Settings.Secure;
-
-import org.deadcode.wmelite.util.IabBroadcastReceiver;
-
 
 /**
     SDL Activity
@@ -86,9 +79,6 @@ public class SDLActivity extends Activity {
 
     // WMELite added
     protected static final WMELiteFunctions wmeLiteFuncs = new WMELiteFunctions();
-    
-    // Provides purchase notification while this app is running
-    private IabBroadcastReceiver mIABUpdateBroadcastReceiver;
     
     /**
      * This method is called by SDL before loading the native shared libraries.
@@ -193,89 +183,13 @@ public class SDLActivity extends Activity {
         }
     }
     
-    protected String currPurchaseSku;
-    
     public Handler iabStartPurchaseHandler = new Handler()
     {
     	public void handleMessage(Message msg)
     	{
-    		currPurchaseSku = (String) msg.obj;
-    		
-    		try {
-    			boolean purchaseStarted = false;
-    			
-				Bundle buyIntentBundle = wmeLiteFuncs.iapGetBuyIntent(
-				        getPackageName(),
-					    currPurchaseSku);
-				
-				if (buyIntentBundle != null)
-				{
-					PendingIntent pendingIntent = buyIntentBundle.getParcelable("BUY_INTENT");
-		
-					if (pendingIntent != null)
-					{
-						startIntentSenderForResult(pendingIntent.getIntentSender(),
-							1001, new Intent(), Integer.valueOf(0), Integer.valueOf(0),
-							Integer.valueOf(0));
-						
-						purchaseStarted = true;
-					}
-				}
-				
-				if (purchaseStarted == false)
-				{
-					wmeLiteFuncs.IAPAddTransactionCallback("trans_" + currPurchaseSku, currPurchaseSku, "failed");
-					wmeLiteFuncs.IAPReceiveTransactionsEndCallback();
-				}
-			} catch (RemoteException re) {
-				re.printStackTrace();
-				wmeLiteFuncs.IAPAddTransactionCallback("trans_" + currPurchaseSku, currPurchaseSku, "failed");
-				wmeLiteFuncs.IAPReceiveTransactionsEndCallback();
-			} catch (SendIntentException se) {
-				se.printStackTrace();
-				wmeLiteFuncs.IAPAddTransactionCallback("trans_" + currPurchaseSku, currPurchaseSku, "failed");
-				wmeLiteFuncs.IAPReceiveTransactionsEndCallback();
-			}
+    	    wmeLiteFuncs.iapPurchaseProcess(mSingleton, (SkuDetails) msg.obj);
     	}
     };
-    
-    @Override
-	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-	   if (requestCode == 1001) {
-		  int responseCode = data.getIntExtra("RESPONSE_CODE", 0);
-		  String purchaseData = data.getStringExtra("INAPP_PURCHASE_DATA");
-		  String dataSignature = data.getStringExtra("INAPP_DATA_SIGNATURE");
-	
-		  boolean success = false;
-		  
-		  if (resultCode == RESULT_OK) {
-			 try {
-				 if (purchaseData != null)
-				 {
-					JSONObject jo = new JSONObject(purchaseData);
-					if (jo != null)
-					{
-						String sku = jo.getString("productId");
-						
-						wmeLiteFuncs.IAPAddTransactionCallback("trans_" + sku, sku, "purchased");
-						
-						success = true;
-					}
-				 }
-			 }
-			 catch (JSONException e) {
-				 e.printStackTrace();
-			 }
-		  }
-		  
-		  if (success == false)
-		  {
-		  	  wmeLiteFuncs.IAPAddTransactionCallback("trans_" + currPurchaseSku, currPurchaseSku, "failed");
-		  }
-		  
-		  wmeLiteFuncs.IAPReceiveTransactionsEndCallback();
-	   }
-	}
 
     protected void onCreateNoDownload(String mainObbFile, String patchObbFile, String BASE64_PUBLIC_KEY, byte[] SALT) {
 
@@ -283,11 +197,13 @@ public class SDLActivity extends Activity {
         // So we can call stuff from static callbacks
         mSingleton = this;
 
+        /*
         Intent serviceIntent =
         	new Intent("com.android.vending.billing.InAppBillingService.BIND");
         serviceIntent.setPackage("com.android.vending");
         bindService(serviceIntent, wmeLiteFuncs.mIABServiceConn, Context.BIND_AUTO_CREATE);
         wmeLiteFuncs.mIABServiceConn.setBound(true);
+         */
 
         // k2_common added
         mNeedStorageCallback = false;
@@ -333,6 +249,8 @@ public class SDLActivity extends Activity {
             mJoystickHandler = new SDLJoystickHandler();
         }
 
+        wmeLiteFuncs.setupInAppBilling();
+
         mLayout = new RelativeLayout(this);
         mLayout.addView(mSurface);
 
@@ -360,9 +278,11 @@ public class SDLActivity extends Activity {
            return;
         }
 
+        /*
         if (mIABUpdateBroadcastReceiver != null) {
             unregisterReceiver(mIABUpdateBroadcastReceiver);
         }
+         */
         
         SDLActivity.handlePause();
     }
@@ -376,10 +296,8 @@ public class SDLActivity extends Activity {
            return;
         }
 
-        mIABUpdateBroadcastReceiver = new IabBroadcastReceiver(wmeLiteFuncs);
-        IntentFilter broadcastFilter = new IntentFilter(IabBroadcastReceiver.ACTION);
-        registerReceiver(mIABUpdateBroadcastReceiver, broadcastFilter);
-        
+        wmeLiteFuncs.updatePurchases();
+
         SDLActivity.handleResume();
         
         updateSystemBarsStatus(nativeGetHint(SDL_HINT_ANDROID_HIDE_SYSTEM_BARS));
@@ -424,6 +342,8 @@ public class SDLActivity extends Activity {
            return;
         }
 
+        wmeLiteFuncs.disconnectInAppBilling();
+
         // Send a quit message to the application
         SDLActivity.mExitCalledFromJava = true;
         SDLActivity.nativeQuit();
@@ -453,11 +373,6 @@ public class SDLActivity extends Activity {
         {
             krabatLicenseChecker.onDestroy();
         }
-        
-        if (wmeLiteFuncs.mIABServiceConn.checkBound() == true) {
-        	unbindService(wmeLiteFuncs.mIABServiceConn);
-        }
-        wmeLiteFuncs.mIABServiceConn.setBound(false);
     }
 
     @Override
