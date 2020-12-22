@@ -34,7 +34,7 @@ public class WMELiteBillingImpl implements PurchasesUpdatedListener {
     }
 
     public void initialize(Context c) {
-        billingClient = BillingClient.newBuilder(c).setListener(this).build();
+        billingClient = BillingClient.newBuilder(c).enablePendingPurchases().setListener(this).build();
         billingClient.startConnection(new BillingClientStateListener() {
             @Override
             public void onBillingSetupFinished(@NonNull BillingResult billingResult) {
@@ -59,26 +59,37 @@ public class WMELiteBillingImpl implements PurchasesUpdatedListener {
 
     public Purchase.PurchasesResult updatePurchases() {
         // TODO need to assure existing connection???
-        return billingClient.queryPurchases(BillingClient.SkuType.INAPP);
+        if (billingClient != null) {
+            return billingClient.queryPurchases(BillingClient.SkuType.INAPP);
+        }
+        return new Purchase.PurchasesResult(
+                BillingResult.newBuilder().setResponseCode(BillingClient.BillingResponseCode.SERVICE_DISCONNECTED).build(),
+                null);
     }
 
     public void runAsyncSkuDetailsQuery(SkuDetailsParams params,
                                         SkuDetailsResponseListener listener) {
-        billingClient.querySkuDetailsAsync(params, listener);
+        if (billingClient != null) {
+            billingClient.querySkuDetailsAsync(params, listener);
+        }
     }
 
     public void runAsyncBillingFlow(Activity act, SkuDetails details) {
-        BillingFlowParams purchaseParams =
-                BillingFlowParams.newBuilder()
-                        .setSkuDetails(details)
-                        .build();
+        if (billingClient != null) {
+            BillingFlowParams purchaseParams =
+                    BillingFlowParams.newBuilder()
+                            .setSkuDetails(details)
+                            .build();
 
-        billingClient.launchBillingFlow(act, purchaseParams);
+            billingClient.launchBillingFlow(act, purchaseParams);
+        }
     }
 
     public void runAsyncPurchaseAcknowledge(AcknowledgePurchaseParams params,
                                             AcknowledgePurchaseResponseListener listener) {
-        billingClient.acknowledgePurchase(params, listener);
+        if (billingClient != null) {
+            billingClient.acknowledgePurchase(params, listener);
+        }
     }
 
     @Override
