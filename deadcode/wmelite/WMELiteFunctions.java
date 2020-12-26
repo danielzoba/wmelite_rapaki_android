@@ -1,5 +1,7 @@
 package org.deadcode.wmelite;
 
+import java.io.File;
+import java.io.FilenameFilter;
 import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.UnsupportedCharsetException;
@@ -232,6 +234,49 @@ public class WMELiteFunctions {
 
         return appVersionName + ":" + appVersionCode;
     }
+
+    public void sendSupportEmail(String logFileDir, String saveGameDir)
+	{
+		Intent intent = new Intent(Intent.ACTION_SEND);
+		intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+		intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+		intent.setType("text/plain");
+		intent.putExtra(Intent.EXTRA_EMAIL, new String[] {"kontakt@rapaki.de"});
+		intent.putExtra(Intent.EXTRA_SUBJECT, "Bug report");
+		intent.putExtra(Intent.EXTRA_TEXT, "Please check the attached data and then press 'send'. Add any comments here.");
+		File[] logFiles = new FileNameFilter(".log").finder(logFileDir);
+		File[] saveGames = new FileNameFilter(".dsv").finder(saveGameDir);
+		for (File f : logFiles)
+		{
+			intent.putExtra(Intent.EXTRA_STREAM, Uri.fromFile(f));
+		}
+		for (File f : saveGames)
+		{
+			intent.putExtra(Intent.EXTRA_STREAM, Uri.fromFile(f));
+		}
+		c.startActivity(Intent.createChooser(intent, "Send email...").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+	}
+
+	public class FileNameFilter {
+
+		private final String suffix;
+
+		public FileNameFilter(String suffix)
+		{
+			this.suffix = suffix;
+		}
+
+		public File[] finder(String dirName){
+			File dir = new File(dirName);
+
+			return dir.listFiles(new FilenameFilter() {
+				public boolean accept(File dir, String filename)
+				{ return filename.endsWith(suffix); }
+			} );
+
+		}
+
+	}
 
     ///////////////////////////////////////////
 	// Licensing stuff
