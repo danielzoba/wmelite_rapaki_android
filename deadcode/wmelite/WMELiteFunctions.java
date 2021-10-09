@@ -1,10 +1,13 @@
 package org.deadcode.wmelite;
 
+import java.io.File;
+import java.io.FilenameFilter;
 import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.UnsupportedCharsetException;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import com.android.vending.billing.IInAppBillingService;
 import com.google.android.vending.licensing.LicenseChecker;
@@ -30,6 +33,9 @@ import android.os.IBinder;
 import android.os.RemoteException;
 import android.os.storage.StorageManager;
 import android.util.Log;
+
+import androidx.annotation.Nullable;
+import androidx.core.content.FileProvider;
 
 import org.json.JSONObject;
 import org.json.JSONException;
@@ -220,6 +226,97 @@ public class WMELiteFunctions implements IabBroadcastListener {
 
         return appVersionName + ":" + appVersionCode;
     }
+
+    public void sendSupportEmail(String logFileDir, String saveGameDir)
+	{
+		Intent intent = new Intent(Intent.ACTION_SEND_MULTIPLE);
+		intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+		intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+		intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+		intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+		intent.setType("message/rfc822");
+		intent.putExtra(Intent.EXTRA_EMAIL, new String[] {"kontakt@rapaki.de"});
+		intent.putExtra(Intent.EXTRA_SUBJECT, "Bug report");
+
+		ArrayList<Uri> fileUris = new ArrayList<>();
+		// intent.putExtra(Intent.EXTRA_TEXT, "Please check the attached data and then press 'send'. Add any comments here.");
+		ArrayList<String> convertedList = new ArrayList<>();
+		convertedList.add("Please check the attached data and then press 'send'. Add any comments here.");
+
+		File[] logFiles = new FileNameFilter(".log").finder(logFileDir);
+		File[] saveGames = new FileNameFilter(".dsv").finder(saveGameDir);
+		String authorities = c.getPackageName()+ ".fileprovider";
+
+		for (File f : logFiles)
+		{
+			Uri fileURI= FileProvider.getUriForFile(c, authorities, f);
+			System.out.println("Create file URI: " + fileURI);
+			fileUris.add(fileURI);
+			// intent.putExtra(Intent.EXTRA_STREAM, fileURI);
+		}
+
+		for (File f : saveGames)
+		{
+			Uri fileURI= FileProvider.getUriForFile(c, authorities, f);
+			System.out.println("Create file URI: " + fileURI);
+			fileUris.add(fileURI);
+			// intent.putExtra(Intent.EXTRA_STREAM, fileURI);
+		}
+
+		for (Uri u : fileUris) {
+			convertedList.add(u.toString());
+		}
+
+		intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, fileUris);
+		// intent.putStringArrayListExtra(Intent.EXTRA_STREAM, convertedList);
+
+		List<ResolveInfo> resInfoList = c.getPackageManager().queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY);
+
+		for (ResolveInfo resolveInfo : resInfoList) {
+			String packageName = resolveInfo.activityInfo.packageName;
+			for (Uri u : fileUris) {
+				c.grantUriPermission(packageName, u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+			}
+		}
+
+		Intent chooser = Intent.createChooser(intent, "Send email...")
+				.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+				.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+				.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+				.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+
+		List<ResolveInfo> chooserResInfoList = c.getPackageManager().queryIntentActivities(chooser, PackageManager.MATCH_DEFAULT_ONLY);
+
+		for (ResolveInfo chooserResolveInfo : chooserResInfoList) {
+			String packageName = chooserResolveInfo.activityInfo.packageName;
+			for (Uri u : fileUris) {
+				c.grantUriPermission(packageName, u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+			}
+		}
+
+		c.startActivity(chooser);
+	}
+
+	public class FileNameFilter {
+
+		private final String suffix;
+
+		public FileNameFilter(String suffix)
+		{
+			this.suffix = suffix;
+		}
+
+		public File[] finder(String dirName){
+			File dir = new File(dirName);
+
+			return dir.listFiles(new FilenameFilter() {
+				public boolean accept(File dir, String filename)
+				{ return filename.endsWith(suffix); }
+			} );
+
+		}
+
+	}
 
     public void licenseCheckStart()
 	{
