@@ -9,7 +9,6 @@ import java.nio.charset.UnsupportedCharsetException;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.android.vending.billing.IInAppBillingService;
 import com.google.android.vending.licensing.LicenseChecker;
 
 import android.content.ComponentName;
@@ -19,6 +18,7 @@ import android.content.ServiceConnection;
 
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.AssetManager;
 import android.content.res.Configuration;
 
@@ -40,9 +40,8 @@ import androidx.core.content.FileProvider;
 import org.json.JSONObject;
 import org.json.JSONException;
 
-import org.deadcode.wmelite.util.IabBroadcastReceiver.IabBroadcastListener;
 
-public class WMELiteFunctions implements IabBroadcastListener {
+public class WMELiteFunctions {
 
 	private static final String TAG = "WmeLiteFuncs";
 
@@ -53,8 +52,6 @@ public class WMELiteFunctions implements IabBroadcastListener {
 	private ExpansionFileManager expFilesMgr;
 
 	private StoreLicenseChecker stLicCkeck = new StoreLicenseChecker();
-
-	public InAppPurchaseServiceConnection mIABServiceConn = new InAppPurchaseServiceConnection();
 
 	public WMELiteFunctions() {
 	}
@@ -345,84 +342,6 @@ public class WMELiteFunctions implements IabBroadcastListener {
 
     public void iapVerifyProductsList(String prodIdList)
 	{
-    	// split at ";"
-		String[] prodIds = prodIdList.split(";");
-		final ArrayList<String> skuList = new ArrayList<String> ();
-		for (String prodId : prodIds)
-		{
-			if (prodId.length() > 1)
-			{
-				System.out.println("Query for product ID: " + prodId);
-				skuList.add(prodId);
-			}
-		}
-		
-		// asynchronous query for all products
-		final Bundle querySkus = new Bundle();
-		querySkus.putStringArrayList("ITEM_ID_LIST", skuList);
-		new Thread() {
-			public void run() {
-				
-				// START callback deletes all previous valid/invalid products
-				IAPReceiveProductsStartCallback();
-
-				IInAppBillingService mIABService = mIABServiceConn.getServiceObject();
-
-				if (mIABService != null)
-				{
-					try {
-						Bundle skuDetails = mIABService.getSkuDetails(3,
-							c.getPackageName(), "inapp", querySkus);
-					
-						int response = skuDetails.getInt("RESPONSE_CODE");
-						if (response == 0) {
-							ArrayList<String> responseList
-								= skuDetails.getStringArrayList("DETAILS_LIST");
-	
-							for (String thisResponse : responseList) {
-								JSONObject object = new JSONObject(thisResponse);
-							
-								if (object != null)
-								{
-									String sku = object.getString("productId");
-									String price = object.getString("price");
-									String title = object.getString("title");
-									String description = object.getString("description");
-								
-									// add valid items to list
-									IAPAddValidProductCallback(sku, title, description, price);
-								
-									// remove from the request list
-									skuList.remove(sku);
-								}
-							}
-						
-							// all remaining items from the request are invalid (they do not exist)
-							for (String invalidProductId : skuList)
-							{
-								IAPAddInvalidProductCallback(invalidProductId);
-							}
-
-						}
-						else {
-							System.out.println("Inapp query products status code=" + response);
-						}
-					
-					} catch (RemoteException re) {
-						re.printStackTrace();
-					} catch (JSONException je) {
-						je.printStackTrace();
-					}
-				}
-				else {
-					System.out.println("Inapp billing service is NULL");
-				}
-
-				
-				// END callback generates "ProductsValidated" event in engine
-				IAPReceiveProductsEndCallback();
-			}
-		}.start();
 	}
 	
 	public void iapStartPurchase(String productId)
@@ -439,18 +358,9 @@ public class WMELiteFunctions implements IabBroadcastListener {
 	 */
 	public Bundle iapGetBuyIntent(String packageName, String currPurchaseSku) throws RemoteException {
 		Bundle b = null;
-        IInAppBillingService mIABService = mIABServiceConn.getServiceObject();
-
-		b = mIABService.getBuyIntent(3,
-				packageName,
-				currPurchaseSku,
-				"inapp",
-				"bGoa+V7g/yqDXvKRqq+JTFn4uQZbPiQJo4pf9RzJ");
-
 		return b;
 	}
 	
-	@Override
     public void receivedBroadcast() {
         System.out.println("Received PURCHASES_UPDATED broadcast notification. Querying inventory.");
         iapRefreshPreviousPurchases(false);
@@ -460,79 +370,6 @@ public class WMELiteFunctions implements IabBroadcastListener {
 	// used to either restore existing purchases, or to update status after a purchase
 	public void iapRefreshPreviousPurchases(final boolean isRestore)
 	{
-		new Thread() {
-			public void run() {
-				
-				// START callback removes previous transaction list
-				IAPReceiveTransactionsStartCallback();
-				
-				int restoreError = 0;
-                IInAppBillingService mIABService = mIABServiceConn.getServiceObject();
-
-				if (mIABService != null)
-				{
-
-					try {
-					
-						Bundle ownedItems = mIABService.getPurchases(3, c.getPackageName(), "inapp", null);
-					
-						int response = ownedItems.getInt("RESPONSE_CODE");
-					
-						System.out.println("Inapp get purchases status code=" + response);
-					
-						if (response == 0) {
-							ArrayList<String> ownedSkus =
-								ownedItems.getStringArrayList("INAPP_PURCHASE_ITEM_LIST");
-							ArrayList<String>  purchaseDataList =
-								ownedItems.getStringArrayList("INAPP_PURCHASE_DATA_LIST");
-							ArrayList<String>  signatureList =
-								ownedItems.getStringArrayList("INAPP_DATA_SIGNATURE_LIST");
-							String continuationToken =
-								ownedItems.getString("INAPP_CONTINUATION_TOKEN");
-	
-							System.out.println("Inapp get purchases list size=" + purchaseDataList.size());
-							
-							for (int i = 0; i < purchaseDataList.size(); ++i) {
-								// String signature = signatureList.get(i);
-								String sku = ownedSkus.get(i);
-								String purchaseData = purchaseDataList.get(i);
-	
-								JSONObject jo = new JSONObject(purchaseData);
-								String jsonStatus = jo.getString("purchaseState");
-								String state = "failed";
-								if (jsonStatus.equals("0"))
-								{
-									state = "restored";
-								}
-								else if (jsonStatus.equals("1"))
-								{
-									state = "cancelled";
-								}
-							
-								System.out.println("Inapp purchase " + i + " sku='" + sku + "' state=" + state);
-							
-								IAPAddTransactionCallback("trans_" + sku, sku, state);
-							}
-						}
-					} catch (RemoteException re) {
-						re.printStackTrace();
-						restoreError = 1;
-					} catch (JSONException je) {
-						je.printStackTrace();
-						restoreError = 1;
-					}
-				}
-				
-				// END callback generates "TransactionsUpdated" event in engine
-				IAPReceiveTransactionsEndCallback();
-				
-				// generate restore successful/failed callback
-				if (isRestore == true)
-				{
-					IAPRestoreFinishedCallback(restoreError);
-				}
-			}
-		}.start();
 	}
 	
 	public native void IAPAddValidProductCallback(String id, String name, String desc, String price);

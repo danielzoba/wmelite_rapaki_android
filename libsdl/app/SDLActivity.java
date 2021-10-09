@@ -44,7 +44,6 @@ import com.google.android.vending.licensing.ServerManagedPolicy;
 
 import android.provider.Settings.Secure;
 
-import org.deadcode.wmelite.util.IabBroadcastReceiver;
 
 
 /**
@@ -86,9 +85,6 @@ public class SDLActivity extends Activity {
 
     // WMELite added
     protected static final WMELiteFunctions wmeLiteFuncs = new WMELiteFunctions();
-    
-    // Provides purchase notification while this app is running
-    private IabBroadcastReceiver mIABUpdateBroadcastReceiver;
     
     /**
      * This method is called by SDL before loading the native shared libraries.
@@ -283,12 +279,6 @@ public class SDLActivity extends Activity {
         // So we can call stuff from static callbacks
         mSingleton = this;
 
-        Intent serviceIntent =
-        	new Intent("com.android.vending.billing.InAppBillingService.BIND");
-        serviceIntent.setPackage("com.android.vending");
-        bindService(serviceIntent, wmeLiteFuncs.mIABServiceConn, Context.BIND_AUTO_CREATE);
-        wmeLiteFuncs.mIABServiceConn.setBound(true);
-
         // k2_common added
         mNeedStorageCallback = false;
         if (mainObbFile != null)
@@ -360,10 +350,6 @@ public class SDLActivity extends Activity {
            return;
         }
 
-        if (mIABUpdateBroadcastReceiver != null) {
-            unregisterReceiver(mIABUpdateBroadcastReceiver);
-        }
-        
         SDLActivity.handlePause();
     }
 
@@ -376,10 +362,6 @@ public class SDLActivity extends Activity {
            return;
         }
 
-        mIABUpdateBroadcastReceiver = new IabBroadcastReceiver(wmeLiteFuncs);
-        IntentFilter broadcastFilter = new IntentFilter(IabBroadcastReceiver.ACTION);
-        registerReceiver(mIABUpdateBroadcastReceiver, broadcastFilter);
-        
         SDLActivity.handleResume();
         
         updateSystemBarsStatus(nativeGetHint(SDL_HINT_ANDROID_HIDE_SYSTEM_BARS));
@@ -454,10 +436,6 @@ public class SDLActivity extends Activity {
             krabatLicenseChecker.onDestroy();
         }
         
-        if (wmeLiteFuncs.mIABServiceConn.checkBound() == true) {
-        	unbindService(wmeLiteFuncs.mIABServiceConn);
-        }
-        wmeLiteFuncs.mIABServiceConn.setBound(false);
     }
 
     @Override
