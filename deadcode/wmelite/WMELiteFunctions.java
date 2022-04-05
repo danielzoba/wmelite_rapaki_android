@@ -362,7 +362,7 @@ public class WMELiteFunctions {
 	///////////////////////////////////////////
 
 	/**
-	 * Connect in-app billing service.
+	 * Connect in-app billing service. Called from Android lifecycle ("onCreate").
 	 */
 	public void setupInAppBilling()
 	{
@@ -370,7 +370,7 @@ public class WMELiteFunctions {
 	}
 
 	/**
-	 * Disconnect in-app billing service.
+	 * Disconnect in-app billing service.  Called from Android lifecycle ("onDestroy").
 	 */
 	public void disconnectInAppBilling()
 	{
@@ -380,7 +380,8 @@ public class WMELiteFunctions {
 	/**
 	 * Update state of purchased items while app wasn't running.
 	 * Typically called by onResume()
-	 * Should not call the "restored" callback because it wasn't triggered by the engine.
+	 * Should not call the "restored" callback to the WMElite engine
+	 * because this one wasn't triggered by the engine itself.
 	 *
 	 */
 	public void updatePurchases()
@@ -391,6 +392,9 @@ public class WMELiteFunctions {
 	/*********************************************
 	 * Query in-app products and fetch details of existing products.
 	 * Called from engine C code.
+	 *
+	 * The listener instance of "BillingVerifyProductsListener" will again call back into C
+	 * with each product as being either valid or invalid.
 	 *
 	 * @param prodIdList
 	 */
@@ -419,6 +423,13 @@ public class WMELiteFunctions {
 	 * start a purchase.
 	 * Called from engine C code.
 	 *
+	 * The BillingPurchaseProductListener is triggered again by the SKU details query callback
+	 * (same as the verify products method), to assure that the purchase process is triggered
+	 * only with a valid SKU.
+	 *
+	 * The call chain is complex, because it needs a valid Context object to display the
+	 * system dialogues. In the end, the method iapPurchaseProcess() below is being called.
+	 *
 	 * @param productId
 	 */
 	public void iapStartPurchase(String productId)
@@ -435,6 +446,9 @@ public class WMELiteFunctions {
 
 	/**
 	 * Activity calls this function to start the purchase process, with a valid Activity object.
+	 *
+	 * This is called from a Handler from the main thread (GUI thread), triggered by the "start purchase"
+	 * method above.
 	 *
 	 * @param act
 	 * @param details
@@ -503,7 +517,7 @@ public class WMELiteFunctions {
 
 	/********************************************
 	 * used to either restore existing purchases, or to update status after a purchase
-	 * Called from engine C code.
+	 * Called from engine C code (isRestore=true) or Android lifecycle (isRestore=false).
 	 *
 	 * @param isRestore
  	 */
@@ -586,20 +600,93 @@ public class WMELiteFunctions {
 		}
 	}
 
-	public native void IAPAddValidProductCallback(String id, String name, String desc, String price);
+	/*******************************************************************************************
+	 *
+	 *******************************************************************************************/
 
-	public native void IAPAddInvalidProductCallback(String id);
+	/**
+	 * These functions are used to verify whether certain products exist for the game.
+	 * If they exist, their properties (name, localized price) will be sent to the engine.
+	 * These methods do not check or update the product purchase status.
+	 *
+	 */
 
+	/**
+	 * Upon this callback the wmelite engine simply clears the list of products.
+	 */
 	public native void IAPReceiveProductsStartCallback();
 
+	/**
+	 * Valid product found and details provided back to engine.
+	 *
+	 * @param id
+	 * @param name
+	 * @param desc
+	 * @param price
+	 */
+	public native void IAPAddValidProductCallback(String id, String name, String desc, String price);
+
+	/**
+	 * Product with this ID not found.
+	 *
+	 * @param id
+	 */
+	public native void IAPAddInvalidProductCallback(String id);
+
+	/**
+	 * No more products for this game. The engine itself will now trigger the game scripts to
+	 * check the lists of valid / invalid products and act accordingly.
+	 *
+	 */
 	public native void IAPReceiveProductsEndCallback();
 
-	public native void IAPAddTransactionCallback(String transId, String productId, String state);
+	/*******************************************************************************************
+	 *
+	 *******************************************************************************************/
 
+	/**
+	 * These functions handle passing of product state information back to the wmelite engine.
+	 * The state of the purchasing process is transmitted for each product. The engine must
+	 * process every transaction, to assure purchases are acknowledged.
+	 *
+	 */
+
+	/**
+	 * This callback simply clears all previous transactions.
+	 */
 	public native void IAPReceiveTransactionsStartCallback();
 
+	/**
+	 * If a product status is acquired or changed during restore or purchase, this callback
+	 * informs about the current state.
+	 *
+	 * @param transId
+	 * @param productId
+	 * @param state
+	 */
+	public native void IAPAddTransactionCallback(String transId, String productId, String state);
+
+	/**
+	 * Callback to the wmelite engine that no more transactions are being sent from the last trigger.
+	 * The engine itself will now trigger the game scripts to process and acknowledge all transactions.
+	 * Ideally, the game scripts will iterate through the list of transactions and process all of them,
+	 * such that the list is empty again.
+	 *
+	 */
 	public native void IAPReceiveTransactionsEndCallback();
 
+	/*******************************************************************************************
+	 *
+	 *******************************************************************************************/
+
+	/**
+	 * Callback to wmelite engine after it has triggered collection of already purchased
+	 * items via "iapRefreshPreviousPurchases". The information gathered during restoration
+	 * is sent to the wmelite engine in form of "transactions", so this callback only
+	 * informs about the restoration being finished.
+	 *
+	 * @param error
+	 */
 	public native void IAPRestoreFinishedCallback(int error);
 
 }

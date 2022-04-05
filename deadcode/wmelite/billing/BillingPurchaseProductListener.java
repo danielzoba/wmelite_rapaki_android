@@ -39,6 +39,7 @@ public class BillingPurchaseProductListener implements SkuDetailsResponseListene
 
         SkuDetails skuToPurchase = null;
 
+        // is this the
         if (list != null) {
             for (SkuDetails details : list) {
                 if (details.getSku().equals(sku))

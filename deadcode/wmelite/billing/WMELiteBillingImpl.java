@@ -34,7 +34,11 @@ public class WMELiteBillingImpl implements PurchasesUpdatedListener {
     }
 
     public void initialize(Context c) {
-        billingClient = BillingClient.newBuilder(c).enablePendingPurchases().setListener(this).build();
+        billingClient = BillingClient.newBuilder(c).
+                enablePendingPurchases().
+                setListener(this).
+                build();
+
         billingClient.startConnection(new BillingClientStateListener() {
             @Override
             public void onBillingSetupFinished(@NonNull BillingResult billingResult) {

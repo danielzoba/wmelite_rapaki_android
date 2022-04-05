@@ -33,6 +33,7 @@ public class BillingVerifyProductsListener implements SkuDetailsResponseListener
         System.out.println("BillingVerifyProductsListener: billing result response code=" + billingResult.getResponseCode());
         System.out.println("BillingVerifyProductsListener: billing result debug message=" + billingResult.getDebugMessage());
 
+        // check the provided list against the list of queried products, remove found items (valid products)
         if (list != null) {
             for (SkuDetails details : list) {
                 wmeLiteFuncs.IAPAddValidProductCallback(details.getSku(), details.getTitle(), details.getDescription(), details.getPrice());
@@ -40,6 +41,7 @@ public class BillingVerifyProductsListener implements SkuDetailsResponseListener
             }
         }
 
+        // every product left in the query-list does not exist (invalid product)
         for (String invalidProductId : skuList) {
             wmeLiteFuncs.IAPAddInvalidProductCallback(invalidProductId);
         }
