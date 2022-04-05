@@ -1,14 +1,20 @@
 package org.deadcode.wmelite.billing;
 
+import android.app.Activity;
 import android.content.Context;
 
 import androidx.annotation.NonNull;
 
 import com.android.billingclient.api.BillingClient;
 import com.android.billingclient.api.BillingClientStateListener;
+import com.android.billingclient.api.BillingFlowParams;
 import com.android.billingclient.api.BillingResult;
 import com.android.billingclient.api.PurchasesUpdatedListener;
+import com.android.billingclient.api.SkuDetails;
+import com.android.billingclient.api.SkuDetailsParams;
+import com.android.billingclient.api.SkuDetailsResponseListener;
 
+import java.util.ArrayList;
 import java.util.LinkedList;
 
 public class BillingImplWorkerThread extends Thread implements BillingClientStateListener {
@@ -53,6 +59,52 @@ public class BillingImplWorkerThread extends Thread implements BillingClientStat
     public void stopThread() {
         synchronized(lcAction) {
             lcAction.doShutdown();
+            lcAction.notify();
+        }
+    }
+
+    public void doRefresh() {
+        synchronized(iapTasks) {
+            iapTasks.add(new IAPTask(IAPTaskType.REFRESH));
+        }
+        synchronized(lcAction) {
+            lcAction.addTask();
+            lcAction.notify();
+        }
+    }
+
+    public void doSkuDetails(ArrayList<String> skuList, SkuDetailsResponseListener listener) {
+        SkuDetailsParams.Builder params = SkuDetailsParams.newBuilder();
+        params.setSkusList(skuList).setType(BillingClient.SkuType.INAPP);
+
+        IAPTask t = new IAPTask(IAPTaskType.REFRESH);
+        t.setSkuDetailsParams(params.build());
+        t.setSkuDetailsResponseListener(listener);
+
+        synchronized(iapTasks) {
+            iapTasks.add(t);
+        }
+        synchronized(lcAction) {
+            lcAction.addTask();
+            lcAction.notify();
+        }
+    }
+
+    public void doPurchase(Activity act, SkuDetails details) {
+        BillingFlowParams purchaseParams =
+                BillingFlowParams.newBuilder()
+                        .setSkuDetails(details)
+                        .build();
+
+        IAPTask t = new IAPTask(IAPTaskType.PURCHASE);
+        t.setActivity(act);
+        t.setBillingFlowParams(purchaseParams);
+
+        synchronized(iapTasks) {
+            iapTasks.add(t);
+        }
+        synchronized(lcAction) {
+            lcAction.addTask();
             lcAction.notify();
         }
     }
@@ -152,14 +204,29 @@ public class BillingImplWorkerThread extends Thread implements BillingClientStat
 
                     if (t != null) {
                         switch (t.getTaskType()) {
-                            case RESTORE:
-                                System.out.println("===> IAP RESTORE <===");
+                            case SKUDETAILS:
+                                System.out.println("===> IAP SKUDETAILS <===");
+                                billingClient.querySkuDetailsAsync(t.getSkuDetailsParams(), t.getSkuDetailsResponseListener());
                                 break;
                             case PURCHASE:
                                 System.out.println("===> IAP PURCHASE <===");
+                                // return code not evaluated
+                                billingClient.launchBillingFlow(t.getActivity(), t.getBillingFlowParams());
+                                break;
+
+
+
+
+
+
+                            case RESTORE:
+                                System.out.println("===> IAP RESTORE <===");
                                 break;
                             case ACKNOWLEDGE:
                                 System.out.println("===> IAP ACKNOWLEDGE <===");
+                                break;
+                            case REFRESH:
+                                System.out.println("===> IAP REFRESH <===");
                                 break;
                         }
                     }
@@ -235,18 +302,60 @@ public class BillingImplWorkerThread extends Thread implements BillingClientStat
 
         private final IAPTaskType type;
 
+        private SkuDetailsParams skuDetailsParams;
+
+        private SkuDetailsResponseListener skuDetailsResponseListener;
+
+        private Activity act;
+
+        private BillingFlowParams purchaseParams;
+
         public IAPTask(IAPTaskType type) {
             this.type = type;
+        }
+
+        public void setSkuDetailsParams(SkuDetailsParams skuDetailsParams) {
+            this.skuDetailsParams = skuDetailsParams;
+        }
+
+        public SkuDetailsParams getSkuDetailsParams() {
+            return skuDetailsParams;
+        }
+
+        public void setSkuDetailsResponseListener(SkuDetailsResponseListener skuDetailsResponseListener) {
+            this.skuDetailsResponseListener = skuDetailsResponseListener;
+        }
+
+        public SkuDetailsResponseListener getSkuDetailsResponseListener() {
+            return skuDetailsResponseListener;
         }
 
         public IAPTaskType getTaskType() {
             return type;
         }
+
+        public void setActivity(Activity act) {
+            this.act = act;
+        }
+
+        public Activity getActivity() {
+            return act;
+        }
+
+        public void setBillingFlowParams(BillingFlowParams purchaseParams) {
+            this.purchaseParams = purchaseParams;
+        }
+
+        private BillingFlowParams getBillingFlowParams() {
+            return purchaseParams;
+        }
     }
 
     private enum IAPTaskType {
+        SKUDETAILS,
         RESTORE,
         PURCHASE,
-        ACKNOWLEDGE
+        ACKNOWLEDGE,
+        REFRESH
     }
 }

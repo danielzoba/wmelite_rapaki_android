@@ -53,6 +53,8 @@ public class WMELiteFunctions {
 
 	public static final String IAP_RESULT_RESTORED = "restored";
 
+	public static final String IAP_RESULT_PENDING = "pending";
+
 	public static final String IAP_RESULT_FAILED = "failed";
 
 	private static final String TAG = "WmeLiteFuncs";
@@ -380,14 +382,11 @@ public class WMELiteFunctions {
 	/**
 	 * Update state of purchased items while app wasn't running.
 	 * Typically called by onResume()
-	 * Should not call the "restored" callback to the WMElite engine
+	 * Should not interact with the WMElite engine
 	 * because this one wasn't triggered by the engine itself.
 	 *
 	 */
-	public void updatePurchases()
-	{
-		iapRefreshPreviousPurchases(false);
-	}
+	public void updatePurchases() { mBillingImpl.refresh(); }
 
 	/*********************************************
 	 * Query in-app products and fetch details of existing products.
@@ -402,7 +401,7 @@ public class WMELiteFunctions {
 	{
     	// split list at ";" and prepare Java List
 		String[] prodIds = prodIdList.split(";");
-		final ArrayList<String> skuList = new ArrayList<String> ();
+		final ArrayList<String> skuList = new ArrayList<>();
 		for (String prodId : prodIds)
 		{
 			if (prodId.length() > 1)
@@ -412,11 +411,8 @@ public class WMELiteFunctions {
 			}
 		}
 
-		// run the asynchronous query for SKU details
-		SkuDetailsParams.Builder params = SkuDetailsParams.newBuilder();
-		params.setSkusList(skuList).setType(BillingClient.SkuType.INAPP);
 		BillingVerifyProductsListener listener = new BillingVerifyProductsListener(this, skuList);
-		mBillingImpl.runAsyncSkuDetailsQuery(params.build(), listener);
+		mBillingImpl.verifyProducts(skuList, listener);
 	}
 
 	/*******************************************
@@ -434,14 +430,11 @@ public class WMELiteFunctions {
 	 */
 	public void iapStartPurchase(String productId)
 	{
-		final ArrayList<String> skuList = new ArrayList<String> ();
+		final ArrayList<String> skuList = new ArrayList<>();
 		skuList.add(productId);
 
-		// run the asynchronous query for SKU details, which triggers the purchase upon success
-		SkuDetailsParams.Builder params = SkuDetailsParams.newBuilder();
-		params.setSkusList(skuList).setType(BillingClient.SkuType.INAPP);
 		BillingPurchaseProductListener listener = new BillingPurchaseProductListener(this, productId, iabStartPurchaseHandler);
-		mBillingImpl.runAsyncSkuDetailsQuery(params.build(), listener);
+		mBillingImpl.startPurchase(skuList, listener);
 	}
 
 	/**
@@ -455,7 +448,7 @@ public class WMELiteFunctions {
 	 */
 	public void iapPurchaseProcess(Activity act, final SkuDetails details)
 	{
-		mBillingImpl.runAsyncBillingFlow(act, details);
+		mBillingImpl.continuePurchase(act, details);
 	}
 
 	/**
@@ -468,8 +461,7 @@ public class WMELiteFunctions {
 	{
 		IAPReceiveTransactionsStartCallback();
 
-		boolean delayedEndCallback = false;
-		BillingConsumptionListener consumptionListener = new BillingConsumptionListener(this, false);
+		// BillingConsumptionListener consumptionListener = new BillingConsumptionListener(this, false);
 
 		System.out.println("onPurchasesUpdated: billing result response code=" + billingResult.getResponseCode());
 		System.out.println("onPurchasesUpdated: billing result debug message=" + billingResult.getDebugMessage());
@@ -485,14 +477,19 @@ public class WMELiteFunctions {
 						break;
 					case Purchase.PurchaseState.PENDING:
 						System.out.println("onPurchasesUpdated: Purchase state=PENDING");
+						state = WMELiteFunctions.IAP_RESULT_PENDING;
 						break;
 					default:
 						System.out.println("onPurchasesUpdated: Purchase state=STRANGE");
 						break;
 				}
 
+				// acknowledgment must be done via wmelite engine
 				System.out.println("iapRefreshPreviousPurchases: isAcknowledged=" + p.isAcknowledged());
 
+				IAPAddTransactionCallback("trans_" + p.getSku(), p.getSku(), state);
+
+				/*
 				if (p.isAcknowledged()) {
 					IAPAddTransactionCallback("trans_" + p.getSku(), p.getSku(), state);
 				} else {
@@ -500,6 +497,8 @@ public class WMELiteFunctions {
 					mBillingImpl.runAsyncPurchaseAcknowledge(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.getSku()).build(),
 							consumptionListener.addPurchase(p.getSku()));
 				}
+
+				 */
 
 				System.out.println("===============================");
 			}
@@ -510,9 +509,18 @@ public class WMELiteFunctions {
 			IAPAddTransactionCallback("trans_null", "null", WMELiteFunctions.IAP_RESULT_FAILED);
 		}
 
-		if (delayedEndCallback == false) {
-			IAPReceiveTransactionsEndCallback();
-		}
+		IAPReceiveTransactionsEndCallback();
+	}
+
+	/*********************************************
+	 *
+	 * acknowledge a purchase.
+	 * Called from engine C code.
+	 *
+	 * This is required from Google Play to acknowledge all purchases, otherwise they will be refunded.
+	 */
+	public void iapPurchaseAcknowledge(String transactionId) {
+
 	}
 
 	/********************************************

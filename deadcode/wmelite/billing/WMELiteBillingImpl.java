@@ -20,46 +20,57 @@ import com.android.billingclient.api.SkuDetailsResponseListener;
 
 import org.deadcode.wmelite.WMELiteFunctions;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class WMELiteBillingImpl implements PurchasesUpdatedListener {
 
-    private BillingClient billingClient;
-
     private final WMELiteFunctions wmeliteFuncs;
+
+    private final BillingImplWorkerThread biThread;
 
     public WMELiteBillingImpl(WMELiteFunctions wmeliteFuncs)
     {
         this.wmeliteFuncs = wmeliteFuncs;
+        biThread = new BillingImplWorkerThread(this);
     }
 
     public void initialize(Context c) {
-        billingClient = BillingClient.newBuilder(c).
-                enablePendingPurchases().
-                setListener(this).
-                build();
-
-        billingClient.startConnection(new BillingClientStateListener() {
-            @Override
-            public void onBillingSetupFinished(@NonNull BillingResult billingResult) {
-                // Logic from ServiceConnection.onServiceConnected should be moved here.
-                // mIABService = IInAppBillingService.Stub.asInterface(service);
-            }
-
-            @Override
-            public void onBillingServiceDisconnected() {
-                // Logic from ServiceConnection.onServiceDisconnected should be moved here.
-                // mIABService = null;
-            }
-        });
+        biThread.startThread(c);
     }
 
     public void dispose() {
-        if (billingClient != null) {
-            billingClient.endConnection();
-        }
-        billingClient = null;
+        biThread.stopThread();
     }
+
+    public void refresh() {
+        biThread.doRefresh();
+    }
+
+    // get SKU details and have listener perform all wmelite engine callbacks
+    public void verifyProducts(ArrayList<String> skuList, SkuDetailsResponseListener listener) {
+        biThread.doSkuDetails(skuList, listener);
+    }
+
+    // get SKU details (again) and let listener check & initiate the actual purchase
+    public void startPurchase(ArrayList<String> skuList, SkuDetailsResponseListener listener) {
+        biThread.doSkuDetails(skuList, listener);
+    }
+
+    // now actually purchase the SKU
+    public void continuePurchase(Activity act, SkuDetails details) {
+        biThread.doPurchase(act, details);
+    }
+
+    // callback to handle the purchase result
+    @Override
+    public void onPurchasesUpdated(
+            @NonNull BillingResult billingResult, @Nullable List<Purchase> purchases) {
+        wmeliteFuncs.iapPurchaseEvaluate(billingResult, purchases);
+    }
+
+
+
 
     public Purchase.PurchasesResult updatePurchases() {
         // TODO need to assure existing connection???
@@ -71,24 +82,6 @@ public class WMELiteBillingImpl implements PurchasesUpdatedListener {
                 null);
     }
 
-    public void runAsyncSkuDetailsQuery(SkuDetailsParams params,
-                                        SkuDetailsResponseListener listener) {
-        if (billingClient != null) {
-            billingClient.querySkuDetailsAsync(params, listener);
-        }
-    }
-
-    public void runAsyncBillingFlow(Activity act, SkuDetails details) {
-        if (billingClient != null) {
-            BillingFlowParams purchaseParams =
-                    BillingFlowParams.newBuilder()
-                            .setSkuDetails(details)
-                            .build();
-
-            billingClient.launchBillingFlow(act, purchaseParams);
-        }
-    }
-
     public void runAsyncPurchaseAcknowledge(AcknowledgePurchaseParams params,
                                             AcknowledgePurchaseResponseListener listener) {
         if (billingClient != null) {
@@ -96,9 +89,4 @@ public class WMELiteBillingImpl implements PurchasesUpdatedListener {
         }
     }
 
-    @Override
-    public void onPurchasesUpdated(
-            @NonNull BillingResult billingResult, @Nullable List<Purchase> purchases) {
-        wmeliteFuncs.iapPurchaseEvaluate(billingResult, purchases);
-    }
 }
