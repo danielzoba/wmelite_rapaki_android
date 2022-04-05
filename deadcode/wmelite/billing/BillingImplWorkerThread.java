@@ -1,0 +1,252 @@
+package org.deadcode.wmelite.billing;
+
+import android.content.Context;
+
+import androidx.annotation.NonNull;
+
+import com.android.billingclient.api.BillingClient;
+import com.android.billingclient.api.BillingClientStateListener;
+import com.android.billingclient.api.BillingResult;
+import com.android.billingclient.api.PurchasesUpdatedListener;
+
+import java.util.LinkedList;
+
+public class BillingImplWorkerThread extends Thread implements BillingClientStateListener {
+
+    // the rather static listener for purchase updates
+    private final PurchasesUpdatedListener purchasesUpdatedListener;
+
+    // billing client object can be recreated, but there must be only one
+    private BillingClient billingClient;
+
+    // main thread alive marker
+    private boolean threadActive;
+
+    private final LifecycleAction lcAction;
+
+    // the In-app tasks for the worker thread
+    private final LinkedList<IAPTask> iapTasks;
+
+    public BillingImplWorkerThread(PurchasesUpdatedListener listener) {
+        purchasesUpdatedListener = listener;
+        billingClient = null;
+        threadActive = false;
+        lcAction = new LifecycleAction();
+        iapTasks = new LinkedList<>();
+    }
+
+    public void startThread(Context c) {
+        billingClient = BillingClient.newBuilder(c).
+                enablePendingPurchases().
+                setListener(purchasesUpdatedListener).
+                build();
+
+        synchronized (iapTasks) {
+            iapTasks.clear();
+        }
+
+        threadActive = true;
+
+        start();
+    }
+
+    public void stopThread() {
+        synchronized(lcAction) {
+            lcAction.doShutdown();
+            lcAction.notify();
+        }
+    }
+
+    @Override
+    public void onBillingSetupFinished(@NonNull BillingResult billingResult) {
+        synchronized(lcAction) {
+            lcAction.doConnected();
+            lcAction.notify();
+        }
+    }
+
+    @Override
+    public void onBillingServiceDisconnected() {
+        synchronized(lcAction) {
+            lcAction.doDisconnected();
+            lcAction.notify();
+        }
+    }
+
+    @Override
+    public void run() {
+
+        billingClient.startConnection(this);
+
+        boolean connected = false;
+
+        while (threadActive == true) {
+
+            boolean requestShutdown = false;
+
+            boolean requestReconnect = false;
+
+            // wait on lifecycle actions
+            synchronized (lcAction) {
+
+                requestShutdown = lcAction.isShutdown();
+
+                requestReconnect = lcAction.getConnectionState() == BillingConnectionState.DISCONNECTED;
+
+                connected = lcAction.getConnectionState() == BillingConnectionState.CONNECTED;
+
+                // don't wait if shutdown requested
+                if (requestShutdown == false) {
+                    // don't wait if disconnected
+                    if (requestReconnect == false) {
+                        // don't wait if connected and tasks pending
+                        if ((lcAction.taskPending() == false) || (lcAction.getConnectionState() != BillingConnectionState.CONNECTED)) {
+                            // we can wait, either no tasks or not fully connected
+                            try {
+                                lcAction.wait(1000);
+                            } catch (InterruptedException e) {
+                                e.printStackTrace();
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (requestShutdown == true) {
+
+                // disconnect intentionally and end thread, pending tasks will be deleted
+                System.out.println("===> IAP shutdown <===");
+                threadActive = false;
+                billingClient.endConnection();
+                connected = false;
+
+            } else if (requestReconnect == true) {
+
+                // if it wasn't due to shutdown, try to reestablish connection
+                connected = false;
+                if (threadActive == true) {
+                    System.out.println("===> IAP reconnect <===");
+                    synchronized (lcAction) {
+                        lcAction.doConnPending();
+                    }
+                    billingClient.startConnection(this);
+                }
+
+            } else {
+
+                // check regularly if there are tasks to be executed
+                if ((threadActive == true) && (connected == true)) {
+
+                    IAPTask t;
+
+                    System.out.println("===> IAP process <===");
+
+                    synchronized(iapTasks) {
+                       t = iapTasks.removeFirst();
+                       if (iapTasks.isEmpty() == true) {
+                           synchronized (lcAction) {
+                               lcAction.clearTasks();
+                           }
+                       }
+                    }
+
+                    if (t != null) {
+                        switch (t.getTaskType()) {
+                            case RESTORE:
+                                System.out.println("===> IAP RESTORE <===");
+                                break;
+                            case PURCHASE:
+                                System.out.println("===> IAP PURCHASE <===");
+                                break;
+                            case ACKNOWLEDGE:
+                                System.out.println("===> IAP ACKNOWLEDGE <===");
+                                break;
+                        }
+                    }
+                }
+            }
+        }
+
+        billingClient = null;
+    }
+
+    private class LifecycleAction {
+
+        private boolean shutdownRequest;
+
+        private BillingConnectionState connectionState;
+
+        private int pendingTasks;
+
+        public LifecycleAction() {
+            shutdownRequest = false;
+            connectionState = BillingConnectionState.DISCONNECTED;
+            pendingTasks = 0;
+        }
+
+        public void doShutdown() {
+            shutdownRequest = true;
+        }
+
+        public boolean isShutdown() {
+            return shutdownRequest;
+        }
+
+        public void doDisconnected() {
+            connectionState = BillingConnectionState.DISCONNECTED;
+        }
+
+        public void doConnPending() {
+            connectionState = BillingConnectionState.PENDING;
+        }
+
+        public void doConnected() {
+            connectionState = BillingConnectionState.CONNECTED;
+        }
+
+        public BillingConnectionState getConnectionState() {
+            return connectionState;
+        }
+
+        public void addTask() {
+            pendingTasks++;
+        }
+
+        public boolean taskPending() {
+            return (pendingTasks > 0) ? true : false;
+        }
+
+        public void finishTask() {
+            pendingTasks--;
+        }
+
+        public void clearTasks() {
+            pendingTasks = 0;
+        }
+    }
+
+    private enum BillingConnectionState {
+        DISCONNECTED,
+        PENDING,
+        CONNECTED
+    }
+
+    private class IAPTask {
+
+        private final IAPTaskType type;
+
+        public IAPTask(IAPTaskType type) {
+            this.type = type;
+        }
+
+        public IAPTaskType getTaskType() {
+            return type;
+        }
+    }
+
+    private enum IAPTaskType {
+        RESTORE,
+        PURCHASE,
+        ACKNOWLEDGE
+    }
+}
