@@ -43,6 +43,8 @@ import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
 
 import org.deadcode.wmelite.billing.BillingConsumptionListener;
+import org.deadcode.wmelite.billing.BillingPurchaseAcknowledgeExecuteListener;
+import org.deadcode.wmelite.billing.BillingPurchaseAcknowledgeListener;
 import org.deadcode.wmelite.billing.BillingPurchaseProductListener;
 import org.deadcode.wmelite.billing.BillingVerifyProductsListener;
 import org.deadcode.wmelite.billing.WMELiteBillingImpl;
@@ -56,6 +58,10 @@ public class WMELiteFunctions {
 	public static final String IAP_RESULT_PENDING = "pending";
 
 	public static final String IAP_RESULT_FAILED = "failed";
+
+	private static final String TRANSACTION_HEADER = "trans_";
+
+	private static final String TRANSACTION_EMPTY = "null";
 
 	private static final String TAG = "WmeLiteFuncs";
 
@@ -461,14 +467,12 @@ public class WMELiteFunctions {
 	{
 		IAPReceiveTransactionsStartCallback();
 
-		// BillingConsumptionListener consumptionListener = new BillingConsumptionListener(this, false);
-
 		System.out.println("onPurchasesUpdated: billing result response code=" + billingResult.getResponseCode());
 		System.out.println("onPurchasesUpdated: billing result debug message=" + billingResult.getDebugMessage());
 
 		if (purchases != null) {
 			for (Purchase p : purchases) {
-				System.out.println("onPurchasesUpdated: SKU=" + p.getSku());
+				System.out.println("onPurchasesUpdated: Token=" + p.getPurchaseToken());
 				String state = WMELiteFunctions.IAP_RESULT_FAILED;
 				switch (p.getPurchaseState()) {
 					case Purchase.PurchaseState.PURCHASED:
@@ -484,29 +488,15 @@ public class WMELiteFunctions {
 						break;
 				}
 
-				// acknowledgment must be done via wmelite engine
-				System.out.println("iapRefreshPreviousPurchases: isAcknowledged=" + p.isAcknowledged());
-
-				IAPAddTransactionCallback("trans_" + p.getSku(), p.getSku(), state);
-
-				/*
-				if (p.isAcknowledged()) {
-					IAPAddTransactionCallback("trans_" + p.getSku(), p.getSku(), state);
-				} else {
-					delayedEndCallback = true;
-					mBillingImpl.runAsyncPurchaseAcknowledge(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.getSku()).build(),
-							consumptionListener.addPurchase(p.getSku()));
+				for (String oneSku : p.getSkus()) {
+					IAPAddTransactionCallback("trans_" + oneSku, oneSku, state);
 				}
-
-				 */
-
-				System.out.println("===============================");
 			}
 		}
 		else
 		{
 			// callback did not include any SKU info at all
-			IAPAddTransactionCallback("trans_null", "null", WMELiteFunctions.IAP_RESULT_FAILED);
+			IAPAddTransactionCallback(TRANSACTION_HEADER + TRANSACTION_EMPTY, TRANSACTION_EMPTY, WMELiteFunctions.IAP_RESULT_FAILED);
 		}
 
 		IAPReceiveTransactionsEndCallback();
@@ -518,14 +508,33 @@ public class WMELiteFunctions {
 	 * Called from engine C code.
 	 *
 	 * This is required from Google Play to acknowledge all purchases, otherwise they will be refunded.
+	 *
+	 * This method + handler will only fetch & check the purchase, and eventually start the real acknowledge.
 	 */
 	public void iapPurchaseAcknowledge(String transactionId) {
 
+		String sku = transactionId.replaceFirst(TRANSACTION_HEADER, "");
+
+		// skip the "null" transaction (see purchaseEvaluate)
+		if (sku.equals(TRANSACTION_EMPTY) == false) {
+			BillingPurchaseAcknowledgeListener listener = new BillingPurchaseAcknowledgeListener(this, sku);
+			mBillingImpl.startAcknowledge(listener);
+		}
+	}
+
+	/**
+	 * Actually acknowledge a (fully purchased but not acknowledged yet) purchase.
+	 *
+	 * @param p
+	 */
+	public void iapPurchaseAcknowledgeExecute(Purchase p) {
+		BillingPurchaseAcknowledgeExecuteListener listener = new BillingPurchaseAcknowledgeExecuteListener();
+		mBillingImpl.executeAcknowledge(p, listener);
 	}
 
 	/********************************************
 	 * used to either restore existing purchases, or to update status after a purchase
-	 * Called from engine C code (isRestore=true) or Android lifecycle (isRestore=false).
+	 * Called from engine C code (isRestore currently ignored)
 	 *
 	 * @param isRestore
  	 */

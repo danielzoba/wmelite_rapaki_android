@@ -13,6 +13,7 @@ import com.android.billingclient.api.BillingClientStateListener;
 import com.android.billingclient.api.BillingFlowParams;
 import com.android.billingclient.api.BillingResult;
 import com.android.billingclient.api.Purchase;
+import com.android.billingclient.api.PurchasesResponseListener;
 import com.android.billingclient.api.PurchasesUpdatedListener;
 import com.android.billingclient.api.SkuDetails;
 import com.android.billingclient.api.SkuDetailsParams;
@@ -69,24 +70,13 @@ public class WMELiteBillingImpl implements PurchasesUpdatedListener {
         wmeliteFuncs.iapPurchaseEvaluate(billingResult, purchases);
     }
 
-
-
-
-    public Purchase.PurchasesResult updatePurchases() {
-        // TODO need to assure existing connection???
-        if (billingClient != null) {
-            return billingClient.queryPurchases(BillingClient.SkuType.INAPP);
-        }
-        return new Purchase.PurchasesResult(
-                BillingResult.newBuilder().setResponseCode(BillingClient.BillingResponseCode.SERVICE_DISCONNECTED).build(),
-                null);
+    // get existing purchases and have listener check whether to actually acknowledge
+    public void startAcknowledge(PurchasesResponseListener listener) {
+        biThread.doQueryPurchases(listener);
     }
 
-    public void runAsyncPurchaseAcknowledge(AcknowledgePurchaseParams params,
-                                            AcknowledgePurchaseResponseListener listener) {
-        if (billingClient != null) {
-            billingClient.acknowledgePurchase(params, listener);
-        }
+    // execute the actual acknowledge here
+    public void executeAcknowledge(Purchase p, AcknowledgePurchaseResponseListener listener) {
+        biThread.doAcknowledge(p, listener);
     }
-
 }

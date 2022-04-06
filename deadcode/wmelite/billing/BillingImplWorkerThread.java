@@ -5,10 +5,14 @@ import android.content.Context;
 
 import androidx.annotation.NonNull;
 
+import com.android.billingclient.api.AcknowledgePurchaseParams;
+import com.android.billingclient.api.AcknowledgePurchaseResponseListener;
 import com.android.billingclient.api.BillingClient;
 import com.android.billingclient.api.BillingClientStateListener;
 import com.android.billingclient.api.BillingFlowParams;
 import com.android.billingclient.api.BillingResult;
+import com.android.billingclient.api.Purchase;
+import com.android.billingclient.api.PurchasesResponseListener;
 import com.android.billingclient.api.PurchasesUpdatedListener;
 import com.android.billingclient.api.SkuDetails;
 import com.android.billingclient.api.SkuDetailsParams;
@@ -99,6 +103,38 @@ public class BillingImplWorkerThread extends Thread implements BillingClientStat
         IAPTask t = new IAPTask(IAPTaskType.PURCHASE);
         t.setActivity(act);
         t.setBillingFlowParams(purchaseParams);
+
+        synchronized(iapTasks) {
+            iapTasks.add(t);
+        }
+        synchronized(lcAction) {
+            lcAction.addTask();
+            lcAction.notify();
+        }
+    }
+
+    public void doQueryPurchases(PurchasesResponseListener listener) {
+        IAPTask t = new IAPTask(IAPTaskType.QUERYPURCHASES);
+        t.setPurchasesResponseListener(listener);
+
+        synchronized(iapTasks) {
+            iapTasks.add(t);
+        }
+        synchronized(lcAction) {
+            lcAction.addTask();
+            lcAction.notify();
+        }
+    }
+
+    public void doAcknowledge(Purchase p, AcknowledgePurchaseResponseListener listener) {
+        AcknowledgePurchaseParams acknowledgePurchaseParams =
+                AcknowledgePurchaseParams.newBuilder()
+                        .setPurchaseToken(p.getPurchaseToken())
+                        .build();
+
+        IAPTask t = new IAPTask(IAPTaskType.ACKNOWLEDGE);
+        t.setAcknowledgePurchaseParams(acknowledgePurchaseParams);
+        t.setAcknowledgePurchaseResponseListener(listener);
 
         synchronized(iapTasks) {
             iapTasks.add(t);
@@ -213,21 +249,22 @@ public class BillingImplWorkerThread extends Thread implements BillingClientStat
                                 // return code not evaluated
                                 billingClient.launchBillingFlow(t.getActivity(), t.getBillingFlowParams());
                                 break;
-
-
-
-
-
-
-                            case RESTORE:
-                                System.out.println("===> IAP RESTORE <===");
+                            case QUERYPURCHASES:
+                                System.out.println("===> IAP QUERYPURCHASES <===");
+                                billingClient.queryPurchasesAsync(BillingClient.SkuType.INAPP, t.getPurchasesResponseListener());
                                 break;
                             case ACKNOWLEDGE:
                                 System.out.println("===> IAP ACKNOWLEDGE <===");
+                                billingClient.acknowledgePurchase(t.getAcknowledgePurchaseParams(), t.getAcknowledgePurchaseResponseListener());
                                 break;
-                            case REFRESH:
+                           case REFRESH:
                                 System.out.println("===> IAP REFRESH <===");
+                                // dummy
                                 break;
+                        }
+
+                        synchronized (lcAction) {
+                            lcAction.finishTask();
                         }
                     }
                 }
@@ -310,6 +347,14 @@ public class BillingImplWorkerThread extends Thread implements BillingClientStat
 
         private BillingFlowParams purchaseParams;
 
+        private PurchasesResponseListener purchasesResponseListener;
+
+        private Purchase purchase;
+
+        private AcknowledgePurchaseParams acknowledgePurchaseParams;
+
+        private AcknowledgePurchaseResponseListener acknowledgePurchaseResponseListener;
+
         public IAPTask(IAPTaskType type) {
             this.type = type;
         }
@@ -349,12 +394,36 @@ public class BillingImplWorkerThread extends Thread implements BillingClientStat
         private BillingFlowParams getBillingFlowParams() {
             return purchaseParams;
         }
+
+        public void setPurchasesResponseListener(PurchasesResponseListener purchasesResponseListener) {
+            this.purchasesResponseListener = purchasesResponseListener;
+        }
+
+        public PurchasesResponseListener getPurchasesResponseListener() {
+            return purchasesResponseListener;
+        }
+
+        public void setAcknowledgePurchaseParams(AcknowledgePurchaseParams acknowledgePurchaseParams) {
+            this.acknowledgePurchaseParams = acknowledgePurchaseParams;
+        }
+
+        public AcknowledgePurchaseParams getAcknowledgePurchaseParams() {
+            return acknowledgePurchaseParams;
+        }
+
+        public void setAcknowledgePurchaseResponseListener(AcknowledgePurchaseResponseListener acknowledgePurchaseResponseListener) {
+            this.acknowledgePurchaseResponseListener = acknowledgePurchaseResponseListener;
+        }
+
+        public AcknowledgePurchaseResponseListener getAcknowledgePurchaseResponseListener() {
+            return acknowledgePurchaseResponseListener;
+        }
     }
 
     private enum IAPTaskType {
         SKUDETAILS,
-        RESTORE,
         PURCHASE,
+        QUERYPURCHASES,
         ACKNOWLEDGE,
         REFRESH
     }
