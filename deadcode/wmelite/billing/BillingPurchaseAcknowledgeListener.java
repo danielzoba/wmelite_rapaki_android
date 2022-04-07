@@ -1,17 +1,13 @@
 package org.deadcode.wmelite.billing;
 
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 
 import com.android.billingclient.api.BillingResult;
 import com.android.billingclient.api.Purchase;
 import com.android.billingclient.api.PurchasesResponseListener;
-import com.android.billingclient.api.SkuDetails;
-import com.android.billingclient.api.SkuDetailsResponseListener;
 
 import org.deadcode.wmelite.WMELiteFunctions;
 
-import java.util.ArrayList;
 import java.util.List;
 
 public class BillingPurchaseAcknowledgeListener implements PurchasesResponseListener {
@@ -53,7 +49,7 @@ public class BillingPurchaseAcknowledgeListener implements PurchasesResponseList
                         if (p.isAcknowledged() == false) {
                             System.out.println("Need to acknowledge SKU : " + sku);
 
-                            wmeLiteFuncs.iapPurchaseAcknowledgeExecute(p);
+                            wmeLiteFuncs.iapInternalPurchaseAcknowledgeExecute(p);
                         } else {
                             System.out.println("SKU " + sku + " is already acknowledged!");
                         }

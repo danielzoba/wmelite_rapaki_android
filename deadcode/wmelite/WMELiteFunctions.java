@@ -9,12 +9,9 @@ import java.nio.charset.UnsupportedCharsetException;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.android.billingclient.api.AcknowledgePurchaseParams;
-import com.android.billingclient.api.BillingClient;
 import com.android.billingclient.api.BillingResult;
 import com.android.billingclient.api.Purchase;
 import com.android.billingclient.api.SkuDetails;
-import com.android.billingclient.api.SkuDetailsParams;
 import com.google.android.vending.licensing.LicenseChecker;
 
 import android.app.Activity;
@@ -30,19 +27,14 @@ import android.content.res.Configuration;
 import android.net.Uri;
 
 import android.os.Build;
-import android.os.Bundle;
 import android.os.Handler;
-import android.os.Looper;
-import android.os.Message;
 import android.os.Environment;
-import android.os.Parcelable;
 import android.os.storage.StorageManager;
 import android.util.Log;
 
-import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
 
-import org.deadcode.wmelite.billing.BillingConsumptionListener;
+import org.deadcode.wmelite.billing.BillingForwardPurchaseStatusListener;
 import org.deadcode.wmelite.billing.BillingPurchaseAcknowledgeExecuteListener;
 import org.deadcode.wmelite.billing.BillingPurchaseAcknowledgeListener;
 import org.deadcode.wmelite.billing.BillingPurchaseProductListener;
@@ -59,9 +51,9 @@ public class WMELiteFunctions {
 
 	public static final String IAP_RESULT_FAILED = "failed";
 
-	private static final String TRANSACTION_HEADER = "trans_";
+	public static final String TRANSACTION_HEADER = "trans_";
 
-	private static final String TRANSACTION_EMPTY = "null";
+	public static final String TRANSACTION_EMPTY = "null";
 
 	private static final String TAG = "WmeLiteFuncs";
 
@@ -392,7 +384,7 @@ public class WMELiteFunctions {
 	 * because this one wasn't triggered by the engine itself.
 	 *
 	 */
-	public void updatePurchases() { mBillingImpl.refresh(); }
+	public void updateInAppBillingPurchases() { mBillingImpl.refresh(); }
 
 	/*********************************************
 	 * Query in-app products and fetch details of existing products.
@@ -452,54 +444,9 @@ public class WMELiteFunctions {
 	 * @param act
 	 * @param details
 	 */
-	public void iapPurchaseProcess(Activity act, final SkuDetails details)
+	public void iapInternalPurchaseProcess(Activity act, final SkuDetails details)
 	{
 		mBillingImpl.continuePurchase(act, details);
-	}
-
-	/**
-	 * Evaluate the onPurchasesUpdated() callback
-	 *
-	 * @param billingResult
-	 * @param purchases
-	 */
-	public void iapPurchaseEvaluate(BillingResult billingResult, List<Purchase> purchases)
-	{
-		IAPReceiveTransactionsStartCallback();
-
-		System.out.println("onPurchasesUpdated: billing result response code=" + billingResult.getResponseCode());
-		System.out.println("onPurchasesUpdated: billing result debug message=" + billingResult.getDebugMessage());
-
-		if (purchases != null) {
-			for (Purchase p : purchases) {
-				System.out.println("onPurchasesUpdated: Token=" + p.getPurchaseToken());
-				String state = WMELiteFunctions.IAP_RESULT_FAILED;
-				switch (p.getPurchaseState()) {
-					case Purchase.PurchaseState.PURCHASED:
-						System.out.println("onPurchasesUpdated: Purchase state=PURCHASED");
-						state = WMELiteFunctions.IAP_RESULT_PURCHASED;
-						break;
-					case Purchase.PurchaseState.PENDING:
-						System.out.println("onPurchasesUpdated: Purchase state=PENDING");
-						state = WMELiteFunctions.IAP_RESULT_PENDING;
-						break;
-					default:
-						System.out.println("onPurchasesUpdated: Purchase state=STRANGE");
-						break;
-				}
-
-				for (String oneSku : p.getSkus()) {
-					IAPAddTransactionCallback("trans_" + oneSku, oneSku, state);
-				}
-			}
-		}
-		else
-		{
-			// callback did not include any SKU info at all
-			IAPAddTransactionCallback(TRANSACTION_HEADER + TRANSACTION_EMPTY, TRANSACTION_EMPTY, WMELiteFunctions.IAP_RESULT_FAILED);
-		}
-
-		IAPReceiveTransactionsEndCallback();
 	}
 
 	/*********************************************
@@ -527,94 +474,21 @@ public class WMELiteFunctions {
 	 *
 	 * @param p
 	 */
-	public void iapPurchaseAcknowledgeExecute(Purchase p) {
+	public void iapInternalPurchaseAcknowledgeExecute(Purchase p) {
 		BillingPurchaseAcknowledgeExecuteListener listener = new BillingPurchaseAcknowledgeExecuteListener();
 		mBillingImpl.executeAcknowledge(p, listener);
 	}
 
 	/********************************************
-	 * used to either restore existing purchases, or to update status after a purchase
-	 * Called from engine C code (isRestore currently ignored)
+	 * used to restore existing purchases, originally to be called from both C side and app lifecycle
+	 * currently called from engine C code only (isRestore parameter currently ignored)
 	 *
 	 * @param isRestore
  	 */
 	public void iapRefreshPreviousPurchases(final boolean isRestore)
 	{
-		int restoreError = 0;
-
-		// START callback removes previous transaction list
-		IAPReceiveTransactionsStartCallback();
-
-		boolean delayedEndCallback = false;
-		BillingConsumptionListener consumptionListener = new BillingConsumptionListener(this, isRestore);
-
-		// FIXME need to check connection before calling this???
-		Purchase.PurchasesResult result = mBillingImpl.updatePurchases();
-		System.out.println("iapRefreshPreviousPurchases: response code=" + result.getResponseCode());
-
-		if (result.getResponseCode() != BillingClient.BillingResponseCode.OK)
-		{
-			restoreError = 1;
-		}
-
-		if (result.getBillingResult() != null) {
-			System.out.println("iapRefreshPreviousPurchases: billing result response code=" + result.getBillingResult().getResponseCode());
-			System.out.println("iapRefreshPreviousPurchases: billing result debug message=" + result.getBillingResult().getDebugMessage());
-			if (result.getBillingResult().getResponseCode() != BillingClient.BillingResponseCode.OK)
-			{
-				restoreError = 1;
-			}
-		}
-		else
-		{
-			System.out.println("iapRefreshPreviousPurchases: null billing result");
-		}
-		List<Purchase> purchases = result.getPurchasesList();
-		if (purchases != null) {
-			for (Purchase p : purchases) {
-				System.out.println("iapRefreshPreviousPurchases: SKU=" + p.getSku());
-				String state = WMELiteFunctions.IAP_RESULT_FAILED;
-				switch (p.getPurchaseState()) {
-					case Purchase.PurchaseState.PURCHASED:
-						System.out.println("iapRefreshPreviousPurchases: Purchase state=PURCHASED");
-						state = WMELiteFunctions.IAP_RESULT_RESTORED;
-						break;
-					case Purchase.PurchaseState.PENDING:
-						System.out.println("iapRefreshPreviousPurchases: Purchase state=PENDING");
-						break;
-					default:
-						System.out.println("iapRefreshPreviousPurchases: Purchase state=STRANGE");
-						break;
-				}
-
-				System.out.println("iapRefreshPreviousPurchases: isAcknowledged=" + p.isAcknowledged());
-
-				if (p.isAcknowledged()) {
-					IAPAddTransactionCallback("trans_" + p.getSku(), p.getSku(), state);
-				} else {
-					delayedEndCallback = true;
-					mBillingImpl.runAsyncPurchaseAcknowledge(AcknowledgePurchaseParams.newBuilder().setPurchaseToken(p.getSku()).build(),
-							consumptionListener.addPurchase(p.getSku()));
-				}
-
-				System.out.println("===============================");
-			}
-		}
-		else
-		{
-			System.out.println("iapRefreshPreviousPurchases: null SKU list");
-		}
-
-
-		if (delayedEndCallback == false) {
-			// END callback generates "TransactionsUpdated" event in engine
-			IAPReceiveTransactionsEndCallback();
-
-			// generate restore successful/failed callback
-			if (isRestore == true) {
-				IAPRestoreFinishedCallback(restoreError);
-			}
-		}
+		BillingForwardPurchaseStatusListener listener = new BillingForwardPurchaseStatusListener(this);
+		mBillingImpl.restorePurchases(listener);
 	}
 
 	/*******************************************************************************************

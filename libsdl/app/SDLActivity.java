@@ -187,7 +187,7 @@ public class SDLActivity extends Activity {
     {
     	public void handleMessage(Message msg)
     	{
-    	    wmeLiteFuncs.iapPurchaseProcess(mSingleton, (SkuDetails) msg.obj);
+    	    wmeLiteFuncs.iapInternalPurchaseProcess(mSingleton, (SkuDetails) msg.obj);
     	}
     };
 
@@ -296,7 +296,7 @@ public class SDLActivity extends Activity {
            return;
         }
 
-        wmeLiteFuncs.updatePurchases();
+        wmeLiteFuncs.updateInAppBillingPurchases();
 
         SDLActivity.handleResume();
         

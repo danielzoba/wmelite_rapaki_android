@@ -24,16 +24,13 @@ import org.deadcode.wmelite.WMELiteFunctions;
 import java.util.ArrayList;
 import java.util.List;
 
-public class WMELiteBillingImpl implements PurchasesUpdatedListener {
-
-    private final WMELiteFunctions wmeliteFuncs;
+public class WMELiteBillingImpl {
 
     private final BillingImplWorkerThread biThread;
 
     public WMELiteBillingImpl(WMELiteFunctions wmeliteFuncs)
     {
-        this.wmeliteFuncs = wmeliteFuncs;
-        biThread = new BillingImplWorkerThread(this);
+        biThread = new BillingImplWorkerThread(new BillingForwardPurchaseStatusListener(wmeliteFuncs));
     }
 
     public void initialize(Context c) {
@@ -63,13 +60,6 @@ public class WMELiteBillingImpl implements PurchasesUpdatedListener {
         biThread.doPurchase(act, details);
     }
 
-    // callback to handle the purchase result
-    @Override
-    public void onPurchasesUpdated(
-            @NonNull BillingResult billingResult, @Nullable List<Purchase> purchases) {
-        wmeliteFuncs.iapPurchaseEvaluate(billingResult, purchases);
-    }
-
     // get existing purchases and have listener check whether to actually acknowledge
     public void startAcknowledge(PurchasesResponseListener listener) {
         biThread.doQueryPurchases(listener);
@@ -78,5 +68,10 @@ public class WMELiteBillingImpl implements PurchasesUpdatedListener {
     // execute the actual acknowledge here
     public void executeAcknowledge(Purchase p, AcknowledgePurchaseResponseListener listener) {
         biThread.doAcknowledge(p, listener);
+    }
+
+    // get existing purchases and have listener report all towards wmelite engine
+    public void restorePurchases(PurchasesResponseListener listener) {
+        biThread.doQueryPurchases(listener);
     }
 }
