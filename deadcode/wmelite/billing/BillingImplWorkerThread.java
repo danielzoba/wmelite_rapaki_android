@@ -225,17 +225,19 @@ public class BillingImplWorkerThread extends Thread implements BillingClientStat
                 // check regularly if there are tasks to be executed
                 if ((threadActive == true) && (connected == true)) {
 
-                    IAPTask t;
+                    IAPTask t = null;
 
                     System.out.println("===> IAP process <===");
 
                     synchronized(iapTasks) {
-                       t = iapTasks.removeFirst();
-                       if (iapTasks.isEmpty() == true) {
-                           synchronized (lcAction) {
-                               lcAction.clearTasks();
-                           }
-                       }
+                        if (iapTasks.isEmpty() == false) {
+                            t = iapTasks.removeFirst();
+                        }
+                        if (iapTasks.isEmpty() == true) {
+                            synchronized (lcAction) {
+                                lcAction.clearTasks();
+                            }
+                        }
                     }
 
                     if (t != null) {
