@@ -81,7 +81,7 @@ public class BillingImplWorkerThread extends Thread implements BillingClientStat
         SkuDetailsParams.Builder params = SkuDetailsParams.newBuilder();
         params.setSkusList(skuList).setType(BillingClient.SkuType.INAPP);
 
-        IAPTask t = new IAPTask(IAPTaskType.REFRESH);
+        IAPTask t = new IAPTask(IAPTaskType.SKUDETAILS);
         t.setSkuDetailsParams(params.build());
         t.setSkuDetailsResponseListener(listener);
 
@@ -191,7 +191,7 @@ public class BillingImplWorkerThread extends Thread implements BillingClientStat
                         if ((lcAction.taskPending() == false) || (lcAction.getConnectionState() != BillingConnectionState.CONNECTED)) {
                             // we can wait, either no tasks or not fully connected
                             try {
-                                lcAction.wait(1000);
+                                lcAction.wait(5000);
                             } catch (InterruptedException e) {
                                 e.printStackTrace();
                             }
@@ -227,7 +227,7 @@ public class BillingImplWorkerThread extends Thread implements BillingClientStat
 
                     IAPTask t = null;
 
-                    System.out.println("===> IAP process <===");
+                    // System.out.println("===> IAP process <===");
 
                     synchronized(iapTasks) {
                         if (iapTasks.isEmpty() == false) {
