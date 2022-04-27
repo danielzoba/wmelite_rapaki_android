@@ -26,23 +26,40 @@ import java.util.List;
 
 public class WMELiteBillingImpl {
 
-    private final BillingImplWorkerThread biThread;
+    private final WMELiteFunctions wmeliteFuncs;
+    
+    private BillingImplWorkerThread biThread;
 
     public WMELiteBillingImpl(WMELiteFunctions wmeliteFuncs)
     {
-        biThread = new BillingImplWorkerThread(new BillingForwardPurchaseStatusListener(wmeliteFuncs));
+        this.wmeliteFuncs = wmeliteFuncs;
+
+        // cannot start a thread twice, thus need to create a new one each time the
+        // activity initializes in app billing
+        biThread = null;
     }
 
     public void initialize(Context c) {
+        if (biThread != null)
+        {
+            // stop an old leftover instance
+            biThread.stopThread();
+        }
+
+        biThread = new BillingImplWorkerThread(new BillingForwardPurchaseStatusListener(wmeliteFuncs));
         biThread.startThread(c);
     }
 
     public void dispose() {
         biThread.stopThread();
+        biThread = null;
     }
 
     public void refresh() {
-        biThread.doRefresh();
+        // do a null-instance check as this could be called while the tread does not exist
+        if (biThread != null) {
+            biThread.doRefresh();
+        }
     }
 
     // get SKU details and have listener perform all wmelite engine callbacks
